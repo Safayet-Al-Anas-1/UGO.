@@ -1,0 +1,70 @@
+{
+  "expo": {
+    "name": "Ugo!",
+    "slug": "ugo",
+    "scheme": "ugo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/ugo-icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/ugo-splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1220"
+    },
+    "assetBundlePatterns": [
+      "assets/**/*"
+    ],
+    "ios": {
+      "bundleIdentifier": "bd.edu.ulab.ugo",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "bd.edu.ulab.ugo",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/ugo-adaptive-icon.png",
+        "backgroundColor": "#0B1220"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/ugo-favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/ugo-splash.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#0B1220"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Ugo! needs the camera for face verification."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ugo! needs photos for your ID and profile."
+        }
+      ],
+      "expo-localization",
+      "expo-video",
+      "expo-audio",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ugo! uses your location to show nearby rides and to set your pickup point."
+        }
+      ]
+    ],
+    "experiments": {
+      "tsconfigPaths": true
+    }
+  }
+}

@@ -1,0 +1,201 @@
+import type { LatLng } from "./dhaka";
+
+export type VerificationStatus = "pending" | "verified" | "rejected";
+
+export type Profile = {
+  id: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  university_id: string;
+  email: string;
+  phone: string;
+  address: string;
+  avatar_path: string | null;
+  rating: number;
+  is_provider: boolean;
+  created_at: string;
+};
+
+export type Verification = {
+  id: string;
+  user_id: string;
+  id_card_path: string;
+  selfie_paths: string[];
+  status: VerificationStatus;
+  reviewer_notes: string | null;
+  created_at: string;
+};
+
+// ---- Ride / parcel requests ----
+export type ServiceType = "bike" | "car" | "parcel";
+export type RequestStatus =
+  | "open"
+  | "taken"
+  | "on_the_way"
+  | "picked_up"
+  | "completed"
+  | "cancelled"
+  | "expired";
+
+export type ParcelDetails = {
+  receiver_name: string;
+  receiver_phone: string;
+  size: "small" | "medium" | "large";
+  weight_kg: number;
+  note: string | null;
+  photo_path: string | null;
+};
+
+export type RideRequest = {
+  id: string;
+  requester_id: string;
+  service: ServiceType;
+  status: RequestStatus;
+  pickup: LatLng;
+  pickup_label: string;
+  destination: LatLng;
+  destination_label: string;
+  distance_km: number;
+  duration_min: number;
+  fare: number;
+  parcel: ParcelDetails | null;
+  acceptor_id: string | null;
+  acceptor_location: LatLng | null;
+  created_at: string;
+  expires_at: string;
+  taken_at: string | null;
+  completed_at: string | null;
+};
+
+// ---- Moments ----
+export type MomentMedia = "photo" | "video" | "text";
+export type Moment = {
+  id: string;
+  user_id: string;
+  media: MomentMedia;
+  media_path: string | null;
+  text: string | null;
+  bg_color: string | null;
+  caption: string | null;
+  created_at: string;
+  expires_at: string;
+};
+export type MomentView = { moment_id: string; viewer_id: string; viewed_at: string };
+
+// ---- Community ----
+export type Post = {
+  id: string;
+  user_id: string;
+  text: string;
+  image_paths: string[];
+  created_at: string;
+};
+export type ReactionType = "like" | "love" | "haha" | "wow" | "sad" | "angry" | "smile";
+export type PostLike = { post_id: string; user_id: string; type: ReactionType };
+export type CommentLike = { comment_id: string; user_id: string; type: ReactionType };
+export type PostComment = {
+  id: string;
+  post_id: string;
+  user_id: string;
+  text: string;
+  parent_id?: string | null;
+  created_at: string;
+};
+
+// ---- Notifications ----
+export type NotificationCategory = "ride" | "parcel" | "moment" | "post" | "request_taken" | "system";
+export type AppNotification = {
+  id: string;
+  user_id: string; // recipient
+  actor_id: string;
+  category: NotificationCategory;
+  text: string;
+  target_type: "request" | "moment" | "post" | "chat";
+  target_id: string;
+  read: boolean;
+  created_at: string;
+};
+
+// ---- Chat ----
+export type MessageAttachmentKind = "image" | "video" | "file" | "voice";
+export type Conversation = {
+  id: string;
+  request_id: string | null;
+  created_by: string;
+  created_at: string;
+  is_group: boolean;
+  title: string | null;
+};
+export type ConversationMember = { conversation_id: string; user_id: string };
+export type Message = {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  text: string | null;
+  image_path: string | null;
+  attachment_kind?: MessageAttachmentKind | null;
+  attachment_name?: string | null;
+  duration_sec?: number | null;
+  created_at: string;
+  read_by: string[];
+  edited_at?: string | null;
+};
+
+// ---- Settings ----
+export type UserSettings = {
+  user_id: string;
+  muted: Record<string, boolean>; // category -> muted
+};
+
+type ProfileInsert = {
+  id: string;
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  university_id: string;
+  email: string;
+  phone?: string;
+  address?: string;
+  avatar_path?: string | null;
+  rating?: number;
+  is_provider?: boolean;
+  created_at?: string;
+};
+
+type VerificationInsert = {
+  id?: string;
+  user_id: string;
+  id_card_path: string;
+  selfie_paths?: string[];
+  status?: VerificationStatus;
+  reviewer_notes?: string | null;
+  created_at?: string;
+};
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: { Row: Profile; Insert: ProfileInsert; Update: Partial<ProfileInsert>; Relationships: [] };
+      verifications: { Row: Verification; Insert: VerificationInsert; Update: Partial<VerificationInsert>; Relationships: [] };
+    };
+    Views: { [_ in never]: never };
+    Functions: {
+      search_people: { Args: { q: string; max_rows?: number }; Returns: Profile[] };
+    };
+    Enums: { [_ in never]: never };
+    CompositeTypes: { [_ in never]: never };
+  };
+}
+
+export function displayName(p: Profile | null | undefined): string {
+  if (!p) return "Member";
+  return [p.first_name, p.last_name].filter(Boolean).join(" ").trim() || "Member";
+}
+
+export function initials(p: Profile | null | undefined): string {
+  if (!p) return "U";
+  const a = p.first_name?.[0] ?? "";
+  const b = p.last_name?.[0] ?? "";
+  return (a + b).toUpperCase() || "U";
+}

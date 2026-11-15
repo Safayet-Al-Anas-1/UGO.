@@ -1,0 +1,189 @@
+# Ugo!
+
+**by the students, for the students**
+
+A campus community app for ULAB, Dhaka — ride sharing, parcel delivery, real-time
+chat, community posts, and disappearing Moments, all in one place. Built with
+Expo / React Native and runs on web, iOS, and Android from a single codebase.
+
+The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
+
+---
+
+## Features
+
+- **Four tabs** — Home, Ride Share, Chat, Community. The active tab is highlighted;
+  Chat and Community carry live unread badges.
+- **Moments** — a horizontal story strip shared by Home and Community (same component,
+  same data). Unseen-first ordering, gradient/grey rings, and a full-screen viewer with
+  segmented progress, tap/hold/swipe gestures, auto-advance (5s photo / up to 15s video),
+  replies & reactions, per-viewer seen state, and a viewer list for the owner.
+  Create from camera/gallery (photo, short video, or text + background) with a caption;
+  media is compressed and Moments expire after 24h.
+- **Ride Share** — a full-screen Dhaka map (pan/zoom, locate-me, live member markers,
+  route polyline). Book a **Bike**, **Car**, or **Parcel** with pickup (current location,
+  editable by search or drag-pin) and a Dhaka-only destination autocomplete. Live
+  distance / ETA / fare quote in BDT (৳). Parcels add receiver name & phone, size,
+  weight, note, and an optional photo.
+- **Request lifecycle** — `open → taken → on the way → picked up → completed`
+  (plus `cancelled` / `expired`). Open requests auto-expire after 10 minutes.
+  The requester sees a "Searching…" pulse; once accepted they get the acceptor's card
+  (photo, name, rating, vehicle), live location, ETA, and Call / Chat.
+- **First accept wins** — acceptance is an atomic `UPDATE … WHERE status = 'open'`.
+  The first acceptor wins; everyone else sees the card grey out to "Taken" (or an
+  "Already taken" toast if they race), and the request leaves the open feed and map.
+  You cannot accept your own request. An acceptor cancelling rebroadcasts the request.
+- **Notifications** — creating a ride/parcel/moment/post fans out to **every other**
+  member from the backend (never the client, never the actor). The Home bell shows an
+  unread badge and opens a notification center; tapping a notification deep-links to the
+  exact item. Each category can be muted in Settings.
+- **Chat** — conversation list with last message / time / unread; a 1:1 thread is
+  auto-created between requester and acceptor on acceptance. Text & image messages,
+  typing indicators, read receipts, and real-time delivery.
+- **Community** — the Moments strip plus a post feed (text + images) with like,
+  comment, and share, and a floating "+" to create a post.
+- **Global search** — find students by name, roll number, phone, email or address, and
+  search places (Google Places when a key is set, OpenStreetMap otherwise) from the home
+  app bar; a selected place becomes your ride destination.
+- **Home** — app bar (logo + bell), Moments strip, quick actions (Request Ride /
+  Send Parcel), the live open-request feed, and latest community posts.
+- **English + বাংলা** — full i18n, switchable in Settings.
+- **Accessible** — labelled controls, readable contrast, and ≥44px touch targets.
+
+---
+
+## Quick start (demo mode)
+
+No backend setup required. With no Supabase keys the app runs against a built-in
+local demo backend; all data stays on the device.
+
+```bash
+npm install
+npm run web        # open in the browser
+# or
+npm start          # Expo Go / simulator / device
+```
+
+Sign in with **any email** and OTP **`123456`**, or use a one-tap demo account on the
+login screen:
+
+| Account | Email | Vehicle |
+| --- | --- | --- |
+| Ayesha Rahman | `ayesha@ulab.demo` | Honda Civic · Silver |
+| Rafi Hasan | `rafi@ulab.demo` | Yamaha FZ · Blue |
+| Nusrat Jahan | `nusrat@ulab.demo` | Toyota Aqua · White |
+| Tanvir Ahmed | `tanvir@ulab.demo` | Suzuki Gixxer · Black |
+
+**Try the full loop:** sign in as Rafi and request a ride → switch to Nusrat and accept
+it from the open feed → Rafi gets a notification and sees Nusrat's card + live location,
+and a chat thread opens between them. Sign in as a third account to see the request
+grey out to "Taken".
+
+Demo mode seeds Dhaka rides/parcels, Moments, posts, likes, comments, and a conversation.
+The map is a self-contained schematic of Greater Dhaka (no API key needed) with real
+pan/zoom, route polylines, and simulated live markers. Routing, geocoding, and fares are
+Dhaka-only and computed locally.
+
+---
+
+## Live backend (Supabase)
+
+1. Create a Supabase project.
+2. Run the SQL files in order in the SQL editor:
+   `supabase/migrations/0001_init.sql` → `supabase/migrations/0002_fixes.sql` →
+   `supabase/migrations/0003_community.sql` → `supabase/migrations/0004_search.sql` →
+   `supabase/storage.sql`.
+3. (Optional) Run `supabase/seed.sql` for demo rows, then create the demo users in the
+   Auth dashboard (see `ASSUMPTIONS.md`).
+4. Copy `.env.example` to `.env` and fill:
+   ```
+   EXPO_PUBLIC_SUPABASE_URL=...
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=...
+   EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=...   # optional: Google Places autocomplete
+   ```
+5. Restart Expo.
+
+`0004_search.sql` adds `phone` (unique when set) and `address` to every profile, trigram
+indexes, and the `search_people(q, max_rows)` RPC the search screen calls.
+
+Row-level security enforces authenticated reads, owner-only edits, and server-side
+acceptance. Notification fan-out runs in the database (trigger/function), so it works
+even when the actor's app is closed. Live location is published only during an active
+trip.
+
+---
+
+### Google Places setup (place search)
+
+The Places tab uses the **Places API (New)**. Without a key the app still works: it
+falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
+
+1. Open <https://console.cloud.google.com> and create (or pick) a project.
+2. Enable billing for the project. Places API is a paid API with a monthly free usage
+   allowance — check the current pricing for the Essentials SKUs.
+3. **APIs & Services → Library →** enable **“Places API (New)”** (`places.googleapis.com`).
+4. **APIs & Services → Credentials → Create credentials → API key.**
+5. Restrict the key before using it:
+   - *API restrictions* → allow only **Places API (New)**.
+   - *Application restrictions* → **Websites** for the web build (`http://localhost:8081/*`
+     plus your deployed domain), or **Android / iOS apps** for native builds.
+6. Put the key in `.env` and restart Expo (EXPO_PUBLIC_* values are inlined at build time):
+   ```
+   EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=AIza...
+   ```
+   ```bash
+   npm start -- --clear
+   ```
+7. Search is limited to Bangladesh (`includedRegionCodes: ["bd"]`) and biased to Dhaka in
+   [`lib/places.ts`](lib/places.ts). The key ships in the client bundle, so always keep the
+   restrictions and a billing quota alert on; for production traffic you can move the
+   autocomplete call behind a Supabase Edge Function and keep the key server-side.
+
+---
+
+## Configuration
+
+- `config/app.config.ts` — request expiry (10 min), Moment expiry (24h) and viewer
+  timing, notification categories, location/marker intervals, media compression targets.
+- `config/pricing.ts` — base + per-km + per-min fare rules for bike/car (parcel is a
+  fraction of the car fare). All quotes render in BDT.
+
+---
+
+## Checks
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm run lint        # eslint
+npm test            # jest — 26 acceptance + pricing tests
+npm run export:web  # static web build → dist/
+```
+
+The test suite covers backend fan-out (excludes actor, respects mutes), atomic
+first-accept-wins, taken-only-requester notifications, auto-conversation creation,
+parcel lifecycle, request expiry, fares, Moment seen/expiry, posts, and chat read
+receipts (including idempotence).
+
+---
+
+## Deploy
+
+- **Web:** `npm run export:web`, then host the `dist/` folder on any static host.
+- **Native:** `eas build --profile production` (run `eas init` once to attach an EAS
+  project; see `eas.json`).
+
+---
+
+## Project layout
+
+```
+app/            expo-router screens — (auth), (onboarding), (tabs), and stack routes
+features/       ride (map, booking, request card), moments (strip, viewer, create)
+components/     shared UI (Button, Card, Avatar, Toast, …)
+stores/         zustand stores (auth, data, toast, onboarding)
+lib/            backend adapter, demo backend, Dhaka geo/routing, types, time
+config/         app config + pricing
+i18n/           en.json / bn.json + locale store
+supabase/       migrations, storage policies, seed
+__tests__/      jest acceptance + pricing suites
+```

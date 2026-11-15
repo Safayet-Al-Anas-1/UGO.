@@ -1,0 +1,109 @@
+import React, { useState } from "react";
+import { Text, View, StyleSheet, Alert, Pressable, ScrollView } from "react-native";
+import { useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Screen } from "@/components/Screen";
+import { Input } from "@/components/Input";
+import { Button } from "@/components/Button";
+import { Logo } from "@/components/Logo";
+import { Avatar } from "@/components/Avatar";
+import { isDemoMode, supabase } from "@/lib/supabase";
+import { DEMO_MEMBERS } from "@/lib/demoBackend";
+import { DEMO_OTP } from "@/lib/demoClient";
+import { backend } from "@/lib/backend";
+import { useT } from "@/i18n";
+import { colors, gradients, radius, spacing, typography } from "@/constants/theme";
+
+export default function Login() {
+  const router = useRouter();
+  const t = useT();
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [quickBusy, setQuickBusy] = useState<string | null>(null);
+
+  async function sendOtp() {
+    if (!email.includes("@")) return Alert.alert(t("common.error"), "Enter a valid email.");
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
+    setLoading(false);
+    if (error) return Alert.alert(t("common.error"), error.message);
+    router.push({ pathname: "/(auth)/otp", params: { email: email.trim() } });
+  }
+
+  async function quickLogin(memberEmail: string) {
+    setQuickBusy(memberEmail);
+    try {
+      await backend.ensureSeeded();
+      await supabase.auth.signInWithOtp({ email: memberEmail });
+      const { error } = await supabase.auth.verifyOtp({ email: memberEmail, token: DEMO_OTP, type: "email" });
+      if (error) { Alert.alert(t("common.error"), error.message); return; }
+      router.replace("/");
+    } finally {
+      setQuickBusy(null);
+    }
+  }
+
+  return (
+    <Screen>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <LinearGradient colors={[...gradients.hero]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <Logo size={72} style={{ color: colors.white }} />
+          <Text style={styles.tagline}>{t("app.tagline")}</Text>
+          <Text style={styles.motto}>{t("app.motto")}</Text>
+        </LinearGradient>
+
+        <View style={styles.form}>
+          <Text style={styles.formTitle}>{t("auth.login")}</Text>
+          <Input value={email} onChangeText={setEmail} placeholder={t("auth.email")} keyboardType="email-address" autoCapitalize="none" />
+          <Text style={styles.hint}>{isDemoMode ? t("auth.demoHint") : t("auth.useUlab")}</Text>
+          <Button title={t("auth.sendOtp")} onPress={() => void sendOtp()} loading={loading} />
+        </View>
+
+        {isDemoMode ? (
+          <View style={styles.demo}>
+            <View style={styles.demoHead}>
+              <Ionicons name="flask-outline" size={16} color={colors.primary} />
+              <Text style={styles.demoTitle}>{t("auth.demoAccounts")}</Text>
+            </View>
+            <View style={styles.demoGrid}>
+              {DEMO_MEMBERS.map((m) => (
+                <Pressable
+                  key={m.id}
+                  style={styles.demoCard}
+                  onPress={() => void quickLogin(m.email)}
+                  disabled={!!quickBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("auth.continueAs", { name: m.first_name })}
+                >
+                  <Avatar size={40} profile={{ id: m.id, first_name: m.first_name, middle_name: null, last_name: m.last_name, university_id: m.university_id, email: m.email, phone: m.phone, address: m.address, avatar_path: null, rating: m.rating, is_provider: true, created_at: "" }} />
+                  <Text style={styles.demoName}>{m.first_name}</Text>
+                  <Text style={styles.demoRole}>{quickBusy === m.email ? "…" : t("auth.login")}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.demoHint}>Tip: log in as different members to test ride accept, notifications and chat.</Text>
+          </View>
+        ) : null}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flexGrow: 1, justifyContent: "center", gap: spacing.xl, paddingVertical: spacing.xxl },
+  hero: { alignItems: "center", borderRadius: radius.xl, padding: spacing.xxl, gap: spacing.sm },
+  tagline: { color: "rgba(255,255,255,0.92)", fontSize: 15, fontWeight: "600", textAlign: "center" },
+  motto: { color: colors.accent, fontSize: 13, fontWeight: "800", letterSpacing: 1.5, marginTop: spacing.xs },
+  form: { gap: spacing.md },
+  formTitle: { ...typography.h2, textAlign: "center" },
+  hint: { ...typography.caption, textAlign: "center" },
+  demo: { gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
+  demoHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm, justifyContent: "center" },
+  demoTitle: { fontSize: 14, fontWeight: "800", color: colors.primary },
+  demoGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, justifyContent: "center" },
+  demoCard: { width: "47%", alignItems: "center", gap: 4, backgroundColor: colors.surfaceAlt, borderRadius: radius.md, padding: spacing.md },
+  demoName: { fontSize: 14, fontWeight: "800", color: colors.text },
+  demoRole: { fontSize: 11, color: colors.textMuted },
+  demoHint: { fontSize: 12, color: colors.textMuted, textAlign: "center", lineHeight: 17 },
+});

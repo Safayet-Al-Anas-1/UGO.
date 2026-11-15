@@ -1,0 +1,1211 @@
+# How Ugo! works — every file explained
+
+This guide is written for someone who has **never written code**. It explains what
+every file in this project is, why it exists, and what it does — in everyday language.
+
+You do not need to read it in one sitting. Use it like a tour guide:
+
+- **Part 1–3** explain the big picture (5 minutes).
+- **Part 4** is the file-by-file tour (look up whatever you need).
+- **Part 5** explains the two ways the app can run (offline demo vs. real database).
+- **Part 6** walks through real actions ("what happens when I tap Accept?").
+- **Part 7** covers security, safety and assurance — the checks you asked about.
+- **Part 8** explains how to update the app without breaking it.
+- **Part 9** is a small dictionary of technical words you'll hear.
+
+> **One important note first:** a **Git repository** now exists in this folder
+> (the hidden `.git` folder), with a first snapshot of the whole app. From now on
+> every change can be recorded, compared and undone. See Part 8.
+
+---
+
+## Part 1 — What is Ugo!?
+
+Ugo! is a smartphone app (and website) for students at ULAB in Dhaka. It does five
+things:
+
+| Feature | In plain words |
+| --- | --- |
+| **Ride share** | A student asks for a bike or car ride; another student accepts and picks them up. |
+| **Parcel delivery** | A student asks someone to carry a small parcel across Dhaka. |
+| **Chat** | The two students can message each other (text, photos, voice notes, files) and even start a video-call screen. |
+| **Community** | A feed of posts with likes, comments, replies and shares, plus "Moments" (photos/text that disappear after 24 hours, like Instagram Stories). |
+| **Search** | One search box that finds **people** (by name, email, roll number, phone or address) and **places** (like "Mirpur" or "Dhanmondi"). |
+
+It runs on iPhone, Android and in a web browser, all from the same set of files.
+That is why you will see the word **Expo** a lot — Expo is the tool that takes one
+set of files and builds all three versions.
+
+The brand wordmark is `u` (yellow) + `go` (sky blue) + `!` (yellow).
+
+---
+
+## Part 2 — One analogy that explains the whole app
+
+Think of the app as a **restaurant**.
+
+1. **The dining room** = what the customer sees: menus, tables, waiters. In this
+   project that is the `app/` folder (screens) and `components/` (reusable pieces
+   like buttons and avatars).
+2. **The kitchen** = where the work happens: cooking, checking orders, keeping the
+   storeroom stocked. That is `lib/` (thinking and rules), `stores/` (the app's
+   short-term memory), and `supabase/` (the permanent record book).
+3. **The recipe binder** = `config/` and `constants/` — tunable numbers like prices,
+   colours and timers. Change a number there, and the whole app follows.
+4. **The bilingual menu** = `i18n/` — English and বাংলা word lists.
+5. **The building's maintenance rules** = the root files: `package.json`,
+   `app.json`, `tsconfig.json`, `.gitignore`, and so on.
+
+Almost every folder in this project belongs to exactly one of those five jobs.
+That is the trick to understanding any file: **ask which job it does.**
+
+---
+
+## Part 3 — The map of the project
+
+```
+Ugo! project folder (D:\Ugo!\ugo!)
+│
+├── app/            Screens (one file ≈ one screen you can open)
+├── components/     Reusable building blocks (button, avatar, pop-up…)
+├── features/       Bigger building blocks (a whole post card, the map, a booking form…)
+├── stores/         The app's short-term memory ("who is logged in", "what is open")
+├── lib/            The rules and helpers (fares, distance, search, data)
+├── config/         Numbers you can tune (prices, timers, campus location)
+├── constants/      The visual design (colours, spacing, fonts, shadows)
+├── i18n/           English + Bangla translations
+├── supabase/       The permanent database instructions (SQL files)
+├── assets/         Pictures: app icon, splash screen, logo, emoji
+├── __tests__/      Automatic tests that check the rules still work
+│
+├── package.json        List of every library the app needs + shortcut commands
+├── app.json            App identity: name, icon, permissions, version
+├── tsconfig.json       Rules for the code checker
+├── babel.config.js     Translator for the build tool
+├── eas.json            Settings for the official app-store build service
+├── .eslintrc.js        Rules for the code style checker
+├── .gitignore          List of things Git must never save
+├── .env.example        Template for secret keys (the real .env stays private)
+├── README.md           Overview + setup instructions for developers
+├── ASSUMPTIONS.md      Product decisions and unfinished placeholders
+├── HOW-THIS-APP-WORKS.md   ← you are here
+└── SECURITY-CHECKLIST.md   Repeatable safety checklist
+```
+
+Three folders are **generated automatically** and are not part of the source code:
+
+| Folder | What it is | Can I delete it? |
+| --- | --- | --- |
+| `node_modules/` | All the downloaded libraries. Hundreds of megabytes. | Yes — `npm install` rebuilds it. |
+| `dist/` | A finished web version produced by `npm run export:web`. | Yes — regenerate any time. |
+| `.expo/` | Temporary cache used while the app is running. | Yes — it rebuilds itself. |
+
+Git is configured to ignore those three, plus your private `.env` file.
+
+---
+
+## Part 4 — Every file, explained
+
+### 4.1 Root files (the "building maintenance" files)
+
+**`.env`** — Your private key file (not shown above because Git ignores it).
+*Why:* Holds the three real values the app needs at runtime.
+*How:* Copied from `.env.example` and filled in by you. **Never commit or share
+it.** If it leaks, regenerate the keys.
+
+**`.git/`** — Git's brain.
+*Why:* Stores every snapshot, branch and setting for the repository.
+*How:* Created by `git init`. Never edit it by hand and never delete it (that
+would erase the history).
+
+**`.gitignore`** — The do-not-save list for Git.
+*Why:* Some files are huge (`node_modules`) or secret (`.env`). Saving them would
+bloat or endanger the project.
+*How:* Every line is a rule. `node_modules/` means "ignore that folder". The file
+now also ignores the web build, caches, macOS/Windows junk files, your private
+`.env`, the test folder's leftover duplicate configs, and signing keys (`*.jks`,
+`*.p12`, `*.key`). If a file is listed here, Git pretends it does not exist.
+
+**`.env.example`** — A blank template for the three secret settings.
+*Why:* New machines (or future-you) need to know which settings exist, without
+sharing the real values.
+*How:* You copy it to a file named `.env` and paste your keys in. The real `.env`
+is private and never uploaded. The three settings are:
+`EXPO_PUBLIC_SUPABASE_URL` (your database address), `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+(the public "front door" key for that database), and
+`EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` (the key for place search). Leave them empty and
+the app runs in demo mode.
+
+**`README.md`** — The front page for anyone technical.
+*Why:* Tells a new developer what the app does and how to start it.
+*How:* Markdown text with headings, feature list, demo login details, database
+setup order, and the Google Places key walkthrough.
+
+**`ASSUMPTIONS.md`** — The "we decided this for now" list.
+*Why:* Some decisions are temporary (e.g. "the exact ULAB campus coordinates still
+need confirming", "face verification is a placeholder that sends people to manual
+review", "phone numbers should be masked unless a trip is active").
+*How:* Plain notes grouped by topic: geography, identity, money, behaviour, data.
+Read this before trusting a business rule. **One note is not yet implemented** —
+phone masking — see Part 7.
+
+**`package.json`** — The shopping list and the remote control.
+*Why:* The app is built from dozens of free libraries. This file records exactly
+which ones and which versions.
+*How:* The `dependencies` section lists libraries the app uses at runtime; the
+`devDependencies` section lists tools used only while building. The `scripts`
+section gives you shortcuts:
+
+| Command | What it does |
+| --- | --- |
+| `npm start` | Starts the app for phones (Expo Go / simulator). |
+| `npm run web` | Starts the app in a browser. |
+| `npm run lint` | Checks code style and common mistakes. |
+| `npm run typecheck` | Checks that the code's "types" line up. |
+| `npm test` | Runs the automatic tests. |
+| `npm run export:web` | Produces the `dist/` website build. |
+
+**`package-lock.json`** — The exact receipt.
+*Why:* `package.json` says "version 4 or newer"; the lock file pins the exact
+version so every machine installs the same thing.
+*How:* Generated by npm. Do not hand-edit it.
+
+**`app.json`** — The app's birth certificate.
+*Why:* The phone's operating system and the app stores need to know the app's
+name, icon, version, bundle ID, and which permissions to ask for.
+*How:* It declares the name "Ugo!", the slug `ugo`, the icon and splash images,
+the iOS bundle ID and Android package (`bd.edu.ulab.ugo`), and plain-English
+permission messages for camera, photos and location. When a user sees
+"Ugo! needs the camera for face verification," that sentence lives here.
+
+**`tsconfig.json`** — Rules for the code checker.
+*Why:* TypeScript is a stricter version of JavaScript. This file tells it how
+strict to be and where to find files.
+*How:* `"strict": true` turns on maximum checking. `paths` creates the `@/`
+shortcut: `@/lib/phone` means "the file `lib/phone.ts` at the project root". That
+shortcut is why imports look clean everywhere.
+
+**`babel.config.js`** — The translator for the build tool.
+*Why:* Phones cannot read the newest JavaScript directly. Babel rewrites it into
+something they understand.
+*How:* One preset, `babel-preset-expo`, does all the work. You will almost never
+need to touch this.
+
+**`.eslintrc.js`** — Rules for the style checker.
+*Why:* Keeps the code consistent and catches real bugs (unused variables, missing
+dependencies in effects, etc.).
+*How:* It extends Expo's recommended rules and ignores generated folders. Run it
+with `npm run lint`.
+
+**`eas.json`** — Settings for Expo Application Services.
+*Why:* When you are ready to publish to the App Store / Play Store, EAS builds the
+installable file for you.
+*How:* Defines three build flavours: `development` (for testing with a custom
+client), `preview` (an installable Android APK), and `production` (store-ready,
+with automatic version-number bumps).
+
+**`HOW-THIS-APP-WORKS.md`** — This document.
+
+**`SECURITY-CHECKLIST.md`** — A repeatable list of safety checks to run before
+every update or release.
+
+---
+
+### 4.2 `app/` — the screens
+
+Each file in `app/` becomes a screen you can navigate to. The folder names in
+brackets — `(auth)`, `(onboarding)`, `(tabs)` — are **groups**: they keep related
+screens together without adding a word to the web address.
+
+**`app/_layout.tsx`** — The frame around every screen.
+*Why:* Every app needs a front door, a security guard and a power supply.
+*How:* It does five jobs when the app opens:
+1. Loads the saved language and demo data.
+2. Asks the database "is someone already signed in?".
+3. Loads that person's profile.
+4. Runs the **route guard**: no session → send to login; session but no finished
+   profile → send to onboarding; both fine → send to the main tabs. You cannot
+   jump past it by typing a URL.
+5. Puts global extras on screen: the story viewer and the toast (pop-up message)
+   layer. It also starts location tracking if the user had it switched on.
+
+**`app/index.tsx`** — The receptionist.
+*Why:* The app needs a moment to decide where you belong while it checks your
+session.
+*How:* Shows the logo and a spinner ("Loading…"). If the profile failed to load, it
+shows an error with a Retry button. Otherwise it redirects: login, onboarding, or
+the main tabs.
+
+#### Sign-in
+
+**`app/(auth)/login.tsx`** — The login screen.
+*Why:* Accounts must be tied to a real email.
+*How:* You type an email; the app asks the database to send a one-time code
+(OTP). It then moves to the code screen. In **demo mode** there is no real email
+server, so the screen instead offers four one-tap demo students (Ayesha, Rafi,
+Nusrat, Tanvir). Tapping one signs you in instantly. This is also where the
+"@ulab.edu.bd encouraged, not required" rule is visible.
+
+**`app/(auth)/otp.tsx`** — The six-digit code screen.
+*Why:* Typing a code proves you own the email.
+*How:* Takes the email from the previous screen, shows a 6-box input (demo hint:
+`123456`), checks it with the database, and on success returns you to the front
+door, which then sends you to onboarding or the tabs.
+
+#### Onboarding (creating a profile)
+
+**`app/(onboarding)/index.tsx`** — The wizard conductor.
+*Why:* Signing up needs eight short steps; one giant form would scare people away.
+*How:* Holds an ordered list of the eight step components and shows whichever one
+matches the current step number. A progress bar at the top fills as you go.
+
+The eight steps live in `features/onboarding/` (described in section 4.4), but the
+order is: photo → name → contact → roll number → email → ID card → face check →
+finish.
+
+#### The four main tabs
+
+**`app/(tabs)/_layout.tsx`** — The bottom tab bar.
+*Why:* The app has four main areas; a bar at the bottom lets people jump between
+them.
+*How:* Draws Home / Ride Share / Chat / Community with icons and labels in the
+chosen language. It also calculates live **badges**: the number of unread chat
+messages and the number of new community items since you last looked.
+
+**`app/(tabs)/index.tsx`** — Home.
+*Why:* A dashboard that shows what matters right now.
+*How:* Top bar with the logo, a search icon and a bell (with an unread count).
+Then the Moments strip, two big quick-action cards (**Request Ride** and
+**Send Parcel**), the list of open requests, and the newest community posts. If
+you picked a place in global search, Home notices it, opens the booking sheet
+with that destination already filled in, and then clears the hand-off so it
+happens only once.
+
+**`app/(tabs)/rideshare.tsx`** — The map hub.
+*Why:* Ride sharing is visual — people want to see where things are.
+*How:* Shows the Dhaka map with nearby members, your location, and route lines
+for your active request. A sliding panel lists open requests (and your own active
+trip). A floating button opens the booking sheet for bike, car or parcel.
+
+**`app/(tabs)/chat.tsx`** — The conversation list.
+*Why:* One place to find every conversation.
+*How:* Loads conversation summaries from the app's memory: the other person's
+avatar and name, the last message, the time, and an unread count. Tapping a row
+opens that conversation.
+
+**`app/(tabs)/community.tsx`** — The social feed.
+*Why:* Community posts and Moments belong together.
+*How:* A sticky Moments strip at the top, then the post feed. When the screen is
+open it marks the community as "seen", which clears the tab's badge. A floating
+"+" button opens the create-post screen.
+
+#### Detail and action screens
+
+**`app/request/[id].tsx`** — One ride or parcel request in full.
+*Why:* Both the requester and the accepting driver need a detailed view.
+*How:* `[id]` means "any request ID". The screen changes with the request's
+status:
+- **Open / searching** — a pulsing radar around the requester and a live list of
+  who is nearby.
+- **Taken** — the acceptor's card, their vehicle, a call/chat button, and a live
+  map of both people.
+- **Completed / cancelled / expired** — a summary with fare and route.
+
+It is also where an acceptor taps **Accept**; the app asks the backend to accept
+atomically (first tap wins) and shows a toast either way.
+
+**`app/chat/[id].tsx`** — One conversation.
+*Why:* People need a real chat: text, pictures, voice notes, documents and edits.
+*How:* Shows the message history with day separators, your bubbles on the right
+and theirs on the left. The composer supports typing, attaching an image (with a
+crop step), a video, a file, or recording a voice note. Long-press your own
+message to edit or delete it. It also shows typing indicators and read receipts.
+
+**`app/call/[id].tsx`** — The call screen.
+*Why:* A ride is easier to coordinate with a call.
+*How:* A full-screen dark screen with the other person's name, a running timer,
+a camera preview, and buttons for mute, speaker, camera flip and hang up.
+**Important:** this is a realistic *interface* only — no audio or video is
+actually transmitted yet. It is a placeholder for a future calling service.
+
+**`app/create-post.tsx`** — Write a post.
+*Why:* Community content has to start somewhere.
+*How:* A text box, an image picker (multiple images), a preview, and a Post
+button. The image limit and compression targets come from `config/app.config.ts`.
+
+**`app/create-moment.tsx`** — Create a Moment.
+*Why:* Moments are short-lived stories and need a different editor.
+*How:* Choose text, photo or video; pick a background colour for text; add an
+optional caption; then publish. The backend stamps it with a 24-hour expiry.
+
+**`app/search.tsx`** — The global search screen.
+*Why:* Students need to find people and places quickly.
+*How:* Two tabs.
+- **People** — waits until you have typed at least 2 characters, then searches
+  name, email, roll number, phone and address (multi-word search works: "rafi
+  dhanmondi"). Exact roll-number or phone matches float to the top. Tapping a
+  person opens a chat with them.
+- **Places** — searches Google Places when a key is configured, otherwise
+  OpenStreetMap plus a built-in Dhaka list. Selecting a place shows it on a small
+  map and offers **Use as destination**, which hands the place to the booking
+  sheet on Home.
+
+**`app/notifications.tsx`** — The bell list.
+*Why:* People need to know when something concerns them (a request was accepted,
+a new message, a like…).
+*How:* Lists notifications with an icon per category and a "5 min ago" style
+timestamp. Tapping one marks it read and jumps to the right place: the request,
+the chat, the Moment, or the feed.
+
+**`app/profile.tsx`** — Your own profile.
+*Why:* Shows who you are and what you have done.
+*How:* Avatar, name, roll number, phone (formatted `+880 1711 002201`), address,
+rating, completed-ride count and member-since year. It has a language switch, a
+link to Settings, and Sign out.
+
+**`app/settings.tsx`** — Settings.
+*Why:* Some preferences belong to the person, not the account.
+*How:* Four cards:
+1. **Notification categories** — mute or unmute ride, parcel, Moment and post
+   alerts.
+2. **Live location** — a switch that starts/stops GPS tracking, plus a warning if
+   permission is denied.
+3. **Language** — English or বাংলা, saved on the device.
+4. **Privacy + About** — a short explanation of what is shared, the app version,
+   and Sign out.
+
+---
+
+### 4.3 `components/` — reusable building blocks
+
+Think of these as Lego pieces. Screens are built by snapping them together, so a
+button looks and behaves the same everywhere.
+
+**`components/Button.tsx`** — The standard button.
+*Why:* Every screen needs buttons with the same size, colour, loading spinner and
+disabled state.
+*How:* Four styles: `primary` (blue), `secondary` (yellow), `ghost` (pale) and
+`danger` (red). Passing `loading` shows a spinner and blocks double taps.
+
+**`components/Input.tsx`** — The standard text box.
+*Why:* Consistent height, border, padding and placeholder colour on every form.
+*How:* Wraps the phone's text input with the app's styling; all normal text-input
+options still pass through.
+
+**`components/Avatar.tsx`** — A profile picture.
+*Why:* People appear in dozens of places; the fallback must look good.
+*How:* If the person has a photo, it shows the photo. If not, it shows their
+initials on a colour generated from their user ID, so the same person always gets
+the same colour. It also draws the **story ring**: a coloured ring for an unseen
+Moment, a grey ring for a seen one, and none otherwise.
+
+**`components/Logo.tsx`** — The `u go !` wordmark.
+*Why:* The brand colours must match everywhere (yellow `u`, sky-blue `go`, yellow
+`!`).
+*How:* Three coloured text spans. Changing the size scales the whole wordmark.
+
+**`components/ProgressBar.tsx`** — The onboarding progress line.
+*Why:* People need to know how long a form is.
+*How:* Fills a thin bar according to "current step ÷ total steps".
+
+**`components/Screen.tsx`** — The standard page frame.
+*Why:* Every screen needs safe margins around notches and home bars, and must not
+let the keyboard cover inputs.
+*How:* Wraps the page in a safe-area view and a keyboard-avoiding view, with
+standard padding. On iPhone the content slides up when the keyboard opens.
+
+**`components/Toast.tsx`** — The little pop-up messages.
+*Why:* Sometimes you just need "Request accepted" without a whole dialog.
+*How:* Watches the toast queue in memory and draws each message for about three
+seconds, in a colour that matches its tone (info / success / danger). Tapping one
+dismisses it early.
+
+**`components/WebStyles.tsx`** — Browser-only polish.
+*Why:* A phone app shown in a browser otherwise gets ugly default scrollbars and
+a white gap around the page.
+*How:* Injects a small style sheet that themes scrollbars and sets the page
+background — only when running on web.
+
+**`components/ui.tsx`** — The small shared kit.
+*Why:* Cards, badges, chips, icon buttons, empty states and loading spinners
+appear on nearly every screen.
+*How:* Exports several tiny components:
+- **Card** — the white rounded panel with a soft shadow.
+- **SectionHeader** — a title with an optional "See all" link.
+- **Badge** — a small coloured pill (Open, Taken, Verified…).
+- **Chip** — a selectable pill, used for filters and categories.
+- **IconButton** — a 44×44 tappable icon (the minimum comfortable finger size),
+  with an optional number badge.
+- **EmptyState** — a friendly icon + message for "nothing here yet".
+- **Loading** — a centred spinner.
+
+**`components/chat/ImageCropper.tsx`** — Crop a picture before sending.
+*Why:* Photos straight from a camera are the wrong shape and huge.
+*How:* Opens a full-screen crop view with pinch/drag-style controls, then uses the
+image-manipulator library to save a smaller, cropped copy.
+
+**`components/chat/MediaBubble.tsx`** — Voice, video and file messages.
+*Why:* A chat is not only text.
+*How:* Three bubble types:
+- **VoiceBubble** — a play/pause button, a moving waveform, and elapsed time.
+- **VideoBubble** — an inline video player.
+- **FileBubble** — a document name and icon (the file itself is opened by the
+  system).
+
+---
+
+### 4.4 `features/` — bigger building blocks
+
+These are too big for `components/` (they have their own logic) but are used by
+more than one screen. Folders group them by feature.
+
+#### Community
+
+**`features/community/PostCard.tsx`** — One post in the feed.
+*Why:* A post is complex: text, pictures, reactions, comments, replies, shares.
+*How:* Shows the author, time, text and images. Below it, a reaction bar (👍 like,
+❤️ love, 😆 haha, 😮 wow, 😢 sad, 😡 angry, plus the app's smile icon). Tapping
+Comment opens the comment list; comments can be liked and replied to, and each
+reply is indented. It also shows a share action and a "…" menu for delete on your
+own post.
+
+#### Moments
+
+**`features/moments/MomentsStrip.tsx`** — The horizontal story bar.
+*Why:* Home and Community both need the same story row.
+*How:* Collects people who have active Moments, puts unseen ones first, and shows
+**Your Moment** with a "+" if you have none. Tapping a ring opens the viewer at
+that person's Moment.
+
+**`features/moments/MomentViewer.tsx`** — The full-screen story player.
+*Why:* Stories need their own gesture-driven viewer.
+*How:* Opens above the app. Shows segmented progress bars at the top, auto-advances
+after 5 seconds for photos (up to 15 for video), pauses when you hold, moves
+forward/backward on tap, swipes between people, and supports replying and
+reacting. It records who has seen what, and the owner can open a viewer list.
+The `MomentViewerHost` export is mounted once in `app/_layout.tsx` so any screen
+can open it.
+
+#### Onboarding steps
+
+**`features/onboarding/StepPhoto.tsx`** — Step 1: profile photo.
+*Why:* A friendly face builds trust.
+*How:* Opens the photo library, lets the user crop to a square. **Optional** —
+people can skip it and use their initials instead.
+
+**`features/onboarding/StepName.tsx`** — Step 2: name.
+*Why:* The app needs a first and last name to show on requests and chats.
+*How:* Three text boxes (first, middle, last). "Next" stays disabled until first
+and last contain something.
+
+**`features/onboarding/StepContact.tsx`** — Step 3: phone + address (required).
+*Why:* Ride and parcel partners must be able to reach each other, and the campus
+community needs accountability.
+*How:* A phone field that accepts `017…`, `+88017…` or `88017…` and validates it
+as a Bangladeshi mobile number, and an address field (at least 4 characters). An
+inline warning explains what is wrong. "Next" stays disabled until both are valid.
+
+**`features/onboarding/StepUniversityId.tsx`** — Step 4: roll number.
+*Why:* The roll number identifies a student and makes people searchable the way
+students actually think.
+*How:* One field; at least 4 characters.
+
+**`features/onboarding/StepEmail.tsx`** — Step 5: verify email.
+*Why:* A verified email is the account's recovery path.
+*How:* In live mode it sends a code to your email and asks you to type it. In demo
+mode there is no mail server, so it simply confirms the address you signed in
+with and moves on.
+
+**`features/onboarding/StepIdCard.tsx`** — Step 6: student ID photo.
+*Why:* Proves the person is a ULAB student.
+*How:* Take a photo with the camera or pick one from the library, cropped to a
+card-like shape. The image is stored in a **private** storage bucket.
+
+**`features/onboarding/StepFace.tsx`** — Step 7: face/liveness check.
+*Why:* Stops someone from using another student's ID card.
+*How:* Shows a camera preview and asks for three actions in order: blink, turn
+left, turn right. It captures frames (or, in demo mode, simulates capture) and
+sends them to the verification service. The current service is a **mock**: it
+always answers "pending", meaning a human admin must review the ID later. The
+screen says so rather than pretending the check passed.
+
+**`features/onboarding/StepDone.tsx`** — Step 8: finish.
+*Why:* This is where the collected answers become a real profile.
+*How:* Re-checks the phone and address, uploads the avatar (live mode), writes the
+profile row with the normalised phone number, and marks verification pending. It
+then sends the new user into the app.
+
+#### Verification services
+
+**`features/verification/FaceVerificationProvider.ts`** — The rulebook for face
+checks.
+*Why:* The app should be able to swap the mock checker for a real one (AWS
+Rekognition, Onfido, etc.) without rewriting screens.
+*How:* Defines the shape of a verification result and the list of liveness
+prompts. It is an **interface**: a promise that any future provider will behave
+the same way.
+
+**`features/verification/MockFaceVerificationProvider.ts`** — The placeholder
+checker.
+*Why:* There is no paid identity service connected yet.
+*How:* Waits about a second, checks that an ID photo and at least one selfie
+exist, and returns `pending`. `getFaceVerificationProvider()` is the one function
+screens call, so replacing the mock later means changing only this file.
+
+#### Ride features
+
+**`features/ride/DhakaMap.tsx`** — The map.
+*Why:* Rides need a map that is fast, free and reliable for many students.
+*How:* Downloads small square map images ("tiles") from a free provider and
+arranges them like a jigsaw. It supports real pan, pinch-zoom and tap-to-pick,
+draws your location dot with an accuracy circle, and shows markers, member
+avatars and route lines. If a provider fails, it automatically switches to the
+next one (Esri World Street Map → OSM.de → OpenStreetMap). It is entirely
+keyless, so there is no bill and no key to leak.
+
+**`features/ride/LocationPicker.tsx`** — Full-screen place picker.
+*Why:* Sometimes tapping the exact building on a map is easier than typing.
+*How:* Opens the map with a centre pin. Moving the map moves the pin; when you
+stop, it converts the pin's coordinates into a readable address and offers
+"Use this spot".
+
+**`features/ride/BookingSheet.tsx`** — The request form.
+*Why:* This is the heart of ride sharing.
+*How:* A bottom sheet with:
+- Service choice: bike, car or parcel.
+- Pickup: your GPS spot by default, or choose on the map.
+- Destination: search the built-in Dhaka place list, Google Places, or pick on
+  the map.
+- A live fare estimate that updates as the route changes.
+- For parcels: receiver name, phone, size, weight, note and an optional photo.
+The Confirm button creates the request and starts the 10-minute countdown.
+
+**`features/ride/RequestCard.tsx`** — The request summary card.
+*Why:* The same request appears on Home, Ride Share and inside the booking flow.
+*How:* Shows the requester, route, distance, duration and fare, plus a status
+badge. An "Accept" button appears when you are allowed to take it, and it greys
+out to "Taken" once someone else wins.
+
+**`features/ride/useLocation.ts`** — A tiny convenience wrapper.
+*Why:* Screens should not each repeat the same "read location from memory" code.
+*How:* Returns the current coordinates, accuracy, address label, permission state
+and a `locate()` function. If there is no GPS fix yet it falls back to the centre
+of Dhaka, so the map never opens blank.
+
+---
+
+### 4.5 `stores/` — the app's short-term memory
+
+A "store" is a shared notebook that many screens can read and write. When the
+notebook changes, every screen using it redraws automatically. This is how the
+unread badge, the location dot and the profile stay in sync everywhere without
+passing data screen-to-screen.
+
+**`stores/authStore.ts`** — Who is signed in.
+*Why:* Almost every screen needs the current user.
+*How:* Holds the session (the login ticket), the profile, a loading flag and an
+error message, with setters for each.
+
+**`stores/dataStore.ts`** — The big shared cache.
+*Why:* Loading the feed, chats, people and notifications separately on every
+screen would be slow and inconsistent.
+*How:* Once per login it loads everything relevant: profiles, requests, Moments,
+posts, likes, comments, comment likes, notifications, conversations and settings.
+It also subscribes to backend change events and refreshes shortly after any
+change. Finally it holds small helper calculations used by the tab bar: number of
+open requests, unread notifications, unread chats, and how many community items
+are new since the last visit.
+
+**`stores/locationStore.ts`** — GPS and permissions.
+*Why:* Location is used by the map, booking, the Ride Share screen and Settings —
+and it must behave the same in a browser and on a phone.
+*How:* Requests permission, gets a fast last-known fix, then a precise fix, then
+keeps watching as the person moves. It converts coordinates into a readable
+address, but only when the person has moved more than 200 metres (to avoid
+constant network calls). It remembers whether tracking is on, and it uses the
+browser's own geolocation watcher on web because the phone library's web version
+can drop updates.
+
+**`stores/onboardingStore.ts`** — The sign-up draft.
+*Why:* Eight screens must share one half-finished profile.
+*How:* Keeps every field plus the current step number, and provides
+next/back/reset.
+
+**`stores/toastStore.ts`** — The pop-up message queue.
+*Why:* Any code, anywhere, may need to show a short message.
+*How:* A list of messages with a `show()` function; each message removes itself
+after 3.2 seconds. `toast(...)` is a shortcut that can be called outside React.
+
+**`stores/momentViewerStore.ts`** — Which story is open.
+*Why:* The viewer lives above all screens, but any screen may open it.
+*How:* Stores whether it is open, for which person, and for which Moment.
+
+**`stores/bookingIntentStore.ts`** — The search → booking hand-off.
+*Why:* Choosing a place in search and then pressing "Use as destination" must
+open Home's booking form prefilled.
+*How:* Stores the chosen point, its label, and a timestamp used once to trigger
+the hand-off, then clears itself so it does not fire again.
+
+---
+
+### 4.6 `lib/` — the rules and helpers
+
+This is the app's "brain": calculations, data access and integrations. Nothing in
+here draws a button; it answers questions.
+
+**`lib/backend.ts`** — The single front desk for data.
+*Why:* Screens should not care whether the data comes from an offline demo or a
+real server.
+*How:* Exports one object called `backend`. Today it points at the demo engine.
+Its comment explains that when Supabase is configured, the same set of actions is
+served by the database and server triggers.
+
+**`lib/supabase.ts`** — The switch between demo and live.
+*Why:* The app must work with or without a database.
+*How:* Reads the two Supabase settings. If the URL starts with `https://` and
+the key is long enough, it creates a **real** connection and stores the session in
+the device's storage. Otherwise it creates a **fake** connection (see
+`demoClient.ts`) that looks identical to the rest of the app. This is why the app
+runs with zero setup.
+
+**`lib/demoClient.ts`** — The imitation Supabase.
+*Why:* Demo mode needs login, a database and change notifications, but no server.
+*How:* Implements the small slice of the Supabase interface the app uses —
+sign-in, sign-up, sign-out, code verification, `select`/`insert`/`update`/`upsert`
+with basic filters — on top of device storage. The demo code is `123456`.
+Everything is stored in the device's local storage and never leaves it.
+
+**`lib/demoBackend.ts`** — The offline ride/chat/community engine.
+*Why:* Real servers enforce rules like "only one person can accept" and "requests
+expire". Demo mode must behave the same way, or the demo would teach wrong
+behaviour.
+*How:* The largest logic file. It:
+- Seeds four demo students (with roll numbers, phones, addresses, vehicles), a few
+  requests, Moments, posts, comments and a conversation.
+- Stores everything in device storage.
+- Runs all read-modify-write operations one at a time, so two "Accept" taps cannot
+  both win.
+- Enforces the 10-minute expiry.
+- Sends notifications when a request is accepted and opens a chat.
+- Publishes change events that `dataStore` listens to.
+- Keeps demo login separate from real login.
+
+**`lib/types.ts`** — The shared dictionary of shapes.
+*Why:* If one screen thinks a profile has `phone` but another thinks it has
+`phone_number`, bugs appear everywhere.
+*How:* Declares what a Profile, RideRequest, Message, Post, Moment, Notification
+and so on look like. It also declares the shape of the database, which gives the
+Supabase client automatic checking. Helpers like `displayName()` and `initials()`
+live here too.
+
+**`lib/dhaka.ts`** — Dhaka geography and simple maths.
+*Why:* The app is deliberately Dhaka-only for routing and fares.
+*How:* Holds the city centre, the city's bounding box, a curated list of ~30
+well-known places, a text search over that list, distance (haversine), a rough
+route estimate (distance, duration), a route line for the map, and BDT currency
+formatting (৳).
+
+**`lib/tiles.ts`** — Map mathematics.
+*Why:* Turning latitude/longitude into pixels on a screen is fiddly; getting it
+wrong makes the map jump or stretch.
+*How:* Converts coordinates to "world pixels" and back (Mercator projection),
+computes metres per pixel, and decides which map tiles are visible in the current
+view. It also holds the provider list and builds each provider's tile URL.
+
+**`lib/geocode.ts`** — Coordinates → readable address.
+*Why:* "House 12, Road 5, Dhanmondi" means more to a person than `23.7465, 90.3762`.
+*How:* Uses the phone's built-in geocoder on iOS/Android and OpenStreetMap's
+Nominatim service on web, with a 5-minute cache per location.
+
+**`lib/places.ts`** — Place search.
+*Why:* Typing "Mirpur" should suggest the right area quickly.
+*How:* Uses the Google Places API (New) autocomplete when a key exists, biased to
+Dhaka and restricted to Bangladesh. Without a key it uses OpenStreetMap's
+Nominatim plus the built-in Dhaka list. Results are de-duplicated and cached for
+5 minutes; selecting a result fetches its exact coordinates.
+
+**`lib/people.ts`** — People search.
+*Why:* Students search by whatever they remember: a name, a roll, a phone, an
+area.
+*How:* Splits the query into words and requires every word to appear somewhere in
+the person's first/middle/last name, email, roll number, phone or address. Exact
+roll-number or phone matches are ranked first. In live mode it calls a database
+function (`search_people`); in demo mode it filters the four demo students
+locally. It refuses queries shorter than 2 characters.
+
+**`lib/phone.ts`** — Bangladeshi phone number rules.
+*Why:* People type numbers in many formats: `017…`, `+88017…`, `88017…`, with
+spaces or dashes.
+*How:* Strips non-digits, converts to the 10-digit local form, validates with the
+official mobile pattern (`1` + `3–9` + 8 digits), saves numbers as `+880…`, and
+displays them as `+880 1711 002201`.
+
+**`lib/profile.ts`** — Load the signed-in person's profile.
+*Why:* Login tells you *who* someone is; the profile tells you their name, roll
+and photo.
+*How:* Fetches the profile row and considers it "complete" only when first and
+last name exist. A failed fetch is stored as an error so the front door can show
+Retry instead of silently dumping the user into a broken app.
+
+**`lib/time.ts`** — Human-friendly times.
+*Why:* "3 min ago" is friendlier than a timestamp.
+*How:* `timeAgo()` converts a date into "just now / 5 min ago / 2 hr ago / date";
+`clockTime()` gives `14:05` for chat bubbles.
+
+---
+
+### 4.7 `config/` and `constants/` — the dials
+
+**`config/app.config.ts`** — Product timings and limits.
+*Why:* These numbers are business decisions, not code. They should be easy to
+find and change.
+*How:* Request expiry (10 minutes), Moment lifetime (24 hours), story timing
+(5 s photo, 15 s video max), notification categories, GPS publish interval
+(2.5 s), marker animation interval, image max size (1280 px) and quality (0.7).
+
+**`config/pricing.config.ts`** — The fare recipe numbers.
+*Why:* Fares change; the formula should not.
+*How:* Base fare ৳50, ৳25 per km, ৳2 per minute, minimum ৳60, bike is 85% of car,
+car has 4 seats, commission 0%, rounding to the nearest 5 taka.
+
+**`config/pricing.ts`** — The fare calculator.
+*Why:* One place must own the maths so the app and the receipt never disagree.
+*How:* `carSeatFare` = base + per-km + per-minute, never below the minimum,
+rounded to 5. `bikeSeatFare` = 85% of that. `fullCarFare` = car fare × 4 seats.
+`quote()` returns all three at once.
+
+**`config/constants.ts`** — Location constants.
+*Why:* The app needs a campus point and a Dhaka boundary.
+*How:* Holds the ULAB campus coordinates (marked TODO — needs confirming in
+`ASSUMPTIONS.md`), the Dhaka bounding box, a default zoom, and `isInsideDhaka()`.
+*Note:* `lib/dhaka.ts` now holds the version actually used by the map. **No file
+imports `config/constants.ts`** — it is an older, unused duplicate. It is safe to
+delete once you have confirmed nothing needs its `isInsideDhaka` helper.
+
+**`constants/theme.ts`** — The visual design system.
+*Why:* Colours, spacing, corner roundness and shadows must be identical across
+hundreds of elements.
+*How:* Defines the brand colours (yellow, sky blue), the royal-blue primary
+family, status colours (success/warning/danger), text colours, borders, map
+colours, gradients, a spacing scale (4/8/12/16/24/32), corner radii, text sizes
+and two shadow presets.
+
+---
+
+### 4.8 `i18n/` — English and বাংলা
+
+**`i18n/index.ts`** — The language engine.
+*Why:* Every visible word must exist in both languages, and the choice must
+survive closing the app.
+*How:* Loads the two word lists, guesses the phone's language on first launch,
+saves the user's choice, and provides `useT()` — a function screens call like
+`t("settings.title")` to get the right word.
+
+**`i18n/en.json`** — Every English phrase, grouped by area (auth, onboarding,
+tabs, ride, chat, community, search, settings…).
+
+**`i18n/bn.json`** — The same phrases in Bangla. **Important:** the two files must
+have the same keys. If you add a key to `en.json` and forget `bn.json`, English
+text will appear inside the Bangla app.
+
+---
+
+### 4.9 `supabase/` — the permanent database (live mode only)
+
+Supabase is a hosted database + login service + file storage, built on PostgreSQL.
+These SQL files are the instructions for building it. Run them **in order**:
+`0001` → `0002` → `0003` → `0004` → `storage.sql`.
+
+**`supabase/migrations/0001_init.sql`** — The foundation.
+*Why:* Creates the original tables: profiles, verifications, providers, vehicles,
+rides, passengers, price offers, parcels, ledger, ratings, Moments, Moment views,
+conversations, members, messages, posts, likes, comments, reports, blocks,
+notifications, app config and admin roles.
+*How:* Defines each table, then switches on **Row Level Security (RLS)** — the
+rulebook that decides which signed-in person may read or change which row — and
+writes policies such as "everyone can read public profile fields; only you can
+edit your own profile" and "verification files are visible only to their owner and
+admins".
+
+**`supabase/migrations/0002_fixes.sql`** — Patches for a database created before
+the fixes.
+*Why:* Real bugs were found: chats could not be created (missing insert policy),
+and messages could be inserted by non-members.
+*How:* Adds the missing policies, adds owner update/delete policies for Moments,
+posts, avatars and private ID/selfie files, and locks down the signup helper's
+search path (a hardening measure against search-path attacks).
+
+**`supabase/migrations/0003_community.sql`** — Requests, Moments, feed,
+notifications, chat.
+*Why:* The community half of the app needs server-side rules, not client trust.
+*How:* Creates the `requests`, `moments`, `moment_views`, `posts`,
+`post_likes`, `post_comments`, `notifications`, `user_settings`, `conversations`,
+`conversation_members` and `messages` tables; enables RLS with tight policies
+(e.g. notifications are readable only by their recipient; chat messages only by
+members). It also adds the important server logic:
+- **Fan-out triggers** — inserting a request/post/Moment automatically creates
+  notifications for other people, even if the author's app is closed.
+- **`accept_request`** — an atomic "first accept wins" function; two people
+  tapping at once cannot both win.
+- **`expire_open_requests`** — a scheduled cleanup for the 10-minute expiry.
+- **Realtime** — publishes changes so apps update live.
+
+**`supabase/migrations/0004_search.sql`** — Fast people search.
+*Why:* Searching a large student body by several fields needs an index or it
+becomes slow.
+*How:* Adds the required `phone` and `address` columns, a unique index on
+non-empty phone numbers, trigram indexes for fast partial text matching, and a
+`search_people(q, max_rows)` function that searches all the fields, ranks exact
+roll/phone matches first, and returns at most 50 rows. It is `security invoker`,
+so the caller's own permissions and RLS still apply — it cannot be used to bypass
+privacy rules.
+
+**`supabase/storage.sql`** — File storage rules.
+*Why:* Profile photos are public; student ID cards and selfies are sensitive.
+*How:* Creates three buckets:
+- `avatars` — public read; only the owner can upload into their own folder.
+- `id-cards` — private; only the owner and admins can read.
+- `selfies` — private; only the owner and admins can read.
+Upload paths must start with the user's ID, which is enforced by the policies.
+
+**`supabase/seed.sql`** — Optional starter data.
+*Why:* Gives a fresh database a sensible starting price configuration.
+*How:* Inserts one `app_config` row containing the fare recipe. It deliberately
+does not create fake users, because users belong in Supabase's authentication
+system.
+
+---
+
+### 4.10 `assets/` — pictures
+
+**`assets/ugo-icon.png`** — The square app icon (home screen).
+**`assets/ugo-adaptive-icon.png`** — The Android adaptive icon foreground layer
+(Android masks it into circles/squircles).
+**`assets/ugo-splash.png`** — The logo shown while the app starts.
+**`assets/ugo-favicon.png`** — The little icon in a browser tab.
+**`assets/emoji-smile.png`** — The custom smile reaction used inside posts.
+**`assets/icon.png`** — A placeholder image, currently only **1×1 pixel**.
+**`assets/ulab-logo.jpg`** — Also a **1×1 pixel** placeholder.
+
+> The two 1×1 placeholders are not used by the real app — they are only mentioned
+> in the ignored duplicate `__tests__/app.json`. The real icons are the four
+> `ugo-*` files above. Safe to delete (or replace) before publishing.
+
+---
+
+### 4.11 `__tests__/` — the automatic safety net
+
+Tests are small programs that check the rules still behave correctly after a
+change. Run them all with `npm test`.
+
+**`__tests__/pricing.test.ts`** — 6 checks that fare rounding, minimum fare, bike
+discount and full-car pricing are correct.
+
+**`__tests__/tiles.test.ts`** — 15 checks that map coordinates convert to pixels
+and back correctly at every zoom level, that tiles are chosen correctly, and that
+the provider URLs are well-formed. This is what stops the map from drifting.
+
+**`__tests__/search.test.ts`** — 7 checks that people search matches name, roll,
+phone, email and address, that exact matches rank first, that phone formats are
+normalised, and that Google/OpenStreetMap responses are parsed correctly.
+
+**`__tests__/acceptance.test.ts`** — 23 checks of the whole ride lifecycle in demo
+mode: create → first accept wins → second accept is refused → notification and
+chat created → expiry → parcel rules. This is the "does the app still make sense"
+test.
+
+**`__tests__/.gitignore`, `__tests__/.env.example`** — Small local conveniences
+left from the test setup. Safe.
+
+**Ignored leftovers** — `__tests__/app.json`, `__tests__/babel.config.js`,
+`__tests__/tsconfig.json`, `__tests__/package-lock.json`, `__tests__/node_modules`
+and `__tests__/package.json.bak` are duplicate scaffolding created inside the test
+folder. The real configs live at the project root. They are ignored by Git so the
+repository stays clean; you may delete them from disk whenever you like.
+
+---
+
+## Part 5 — The two ways the app can run
+
+This is the single most important thing to understand before updating anything.
+
+### Demo mode (no keys)
+
+- Triggered when `.env` has no Supabase URL/key.
+- **Everything** — accounts, rides, chats, posts, Moments, likes — is stored in
+  the browser or phone's local storage.
+- Any email plus code `123456` works, or use the four one-tap demo students.
+- Demo data never leaves the device. Two different phones do **not** see each
+  other's data.
+- Perfect for: demos, UI work, testing on a plane, showing investors.
+- Not for: real students. There is no password, no real identity check, and
+  clearing browser data erases everything.
+
+### Live mode (Supabase keys present)
+
+- The app connects to a real PostgreSQL database with real email login.
+- Row Level Security decides who can read and write what.
+- Notifications and "first accept wins" happen on the server, so they work even
+  when the other person's app is closed.
+- Files go to three storage buckets with different privacy levels.
+- Requires the four SQL steps in `supabase/` and correctly restricted API keys.
+
+### Which mode am I in?
+
+- Settings → About, or simply: if you can log in with `123456` from any made-up
+  email, you are in demo mode.
+- The code decides in `lib/supabase.ts`: a URL starting with `https://` plus a
+  key longer than 20 characters means live mode.
+
+> **Important nuance:** ride/chat/community actions always go through the demo
+> engine (`lib/backend.ts`). Profile creation and login go to Supabase when
+> configured. This means the **database schema is ready** for the production data
+> layer, but the screens currently read demo data even in live mode. Treat the
+> current build as a complete, polished front-end with a production-ready
+> database design, not yet as a fully connected production app.
+
+---
+
+## Part 6 — What happens when you do something
+
+### "I sign in for the first time"
+
+1. `login.tsx` asks Supabase to send a code (demo: any email works).
+2. `otp.tsx` verifies the code and stores a session.
+3. `_layout.tsx` hears "signed in", loads the profile, finds none, and redirects
+   to onboarding.
+4. You complete eight steps; each one writes into `onboardingStore`.
+5. `StepDone.tsx` validates the phone/address, uploads the avatar, writes the
+   profile row, and the front door sends you to the tabs.
+6. `dataStore` loads all feeds and starts listening for changes.
+
+### "I request a ride"
+
+1. Home or Ride Share opens `BookingSheet`.
+2. You pick bike/car/parcel, a pickup and a destination.
+3. `lib/dhaka.ts` estimates distance and duration; `config/pricing.ts` turns that
+   into a fare.
+4. Confirm calls `backend.createRequest`.
+5. The request is saved with status **open** and an expiry 10 minutes away.
+6. The feed updates everywhere, and the request detail screen shows the searching
+   pulse.
+
+### "Someone else accepts my request"
+
+1. They tap **Accept** on `RequestCard` or the detail screen.
+2. The backend performs an atomic check-and-set: if the request is still open it
+   becomes **taken** and records the acceptor. If not, the second person is told
+   it is already taken.
+3. A notification is created for the requester.
+4. A 1:1 conversation is created between the two people.
+5. Both apps refresh through the change event and now show the live map, vehicle
+   details, chat and call buttons.
+
+### "I send a photo in chat"
+
+1. `chat/[id].tsx` opens the photo library.
+2. `ImageCropper` lets you crop; the result is a new smaller file.
+3. The message is saved with an attachment kind and path.
+4. The other person's app receives the change event and renders it with the same
+   bubble component.
+
+### "I search for 'Mirpur 10'"
+
+1. `search.tsx` waits for 2+ characters.
+2. The Places tab asks `lib/places.ts`.
+3. With a Google key: autocomplete biased to Dhaka. Without: OpenStreetMap plus
+   the built-in list.
+4. Selecting a result fetches exact coordinates.
+5. **Use as destination** writes into `bookingIntentStore`, goes back to Home,
+   and Home opens the booking sheet with the destination and fare already filled.
+
+---
+
+## Part 7 — Security, safety and assurance, in plain language
+
+You asked for security checks and "safe and assurance" checks. Here is the honest
+picture: what is already protected, what is not, and what to verify before real
+students use it.
+
+### 7.1 What is already done well
+
+| Protection | Where | What it means |
+| --- | --- | --- |
+| Secrets are not in Git | `.gitignore` | `.env` is ignored, so database and Google keys never enter the repository history. |
+| No hardcoded keys | whole project | A scan found no service-role keys, Google keys or tokens pasted into source files. |
+| Public vs. private files | `supabase/storage.sql` | Profile photos are public; student IDs and selfies are private, readable only by the owner and admins. |
+| Database rules, not app rules | all migrations | RLS means a malicious user cannot edit someone else's profile, read someone else's notifications, or read a private chat even if they modify the app. |
+| First-accept-wins is server-side | `0003_community.sql` | Two people cannot both win a ride, even with a hacked client. |
+| Search cannot bypass privacy | `0004_search.sql` | The search function runs with the caller's permissions (`security invoker`), so RLS still applies. |
+| Strong signup password replacement | OTP login | No reusable password to steal; a short-lived code is emailed. |
+| Private local data in demo | `demoClient.ts` / `demoBackend.ts` | Demo data stays on the device. |
+| Phone validation | `lib/phone.ts` | Prevents junk and malformed contacts at signup. |
+| Defence in depth on uploads | storage policies | Upload paths must begin with the user's own ID, so one user cannot overwrite another's file. |
+
+### 7.2 What still needs attention (real risks)
+
+**1. Phone numbers and addresses are visible to every signed-in user.**
+The `profiles` table has a read policy of `using (true)` and
+`search_people` returns full profile rows — so depending on the database's
+default grants, anonymous visitors may read them too, not just signed-in
+students. `ASSUMPTIONS.md` says phone numbers
+should be masked unless a trip is active — **that masking is not implemented
+yet.** Before real students join, decide one of:
+- return only name/roll/photo from people search, and reveal phone/address only
+  to a confirmed trip partner, or
+- keep full profiles but remove address from search results and hide phone behind
+  an explicit "show contact" action that logs who viewed it.
+
+This is the single most important privacy decision to make.
+
+**2. `EXPO_PUBLIC_*` values are not secret.**
+Anything named `EXPO_PUBLIC_` is baked into the downloadable app. That is fine for
+the Supabase **anon** key *because* RLS protects the data, and for the Google key
+only if it is restricted. It is **never** fine for the Supabase **service-role**
+key. That key must live only on a server.
+- Restrict the Google key to the Places API (New) and to your Android
+  package/iOS bundle ID (`bd.edu.ulab.ugo`) and web referrers.
+- Set a daily quota/billing cap on Google.
+- Never put `SUPABASE_SERVICE_ROLE_KEY` in `.env` for the app.
+
+**3. The mock face check does not verify anyone.**
+`MockFaceVerificationProvider` always returns `pending`. Anyone can upload any ID
+picture. Until a real provider is connected and an admin review screen exists,
+"verified student" means nothing. Treat the badge as decorative.
+
+**4. The call screen is not a real call.**
+`app/call/[id].tsx` shows a camera preview and a timer. No audio or video leaves
+the device. Do not advertise calling until a real service (WebRTC, LiveKit,
+Agora…) is connected.
+
+**5. Demo mode is not secure and must never hold real data.**
+There is no password check (any email + `123456`), and everything is stored in
+plain device storage. If a demo build is left online, anyone can sign in as a demo
+student. Keep demo builds off the public internet, or clearly label them.
+
+**6. The database may not match the code yet.**
+The migrations describe the intended production schema. Because the backend layer
+still reads demo data, a "live" build has not been exercised against the real
+tables end-to-end. Before launch, run the four SQL files on a staging project and
+walk through signup → request → accept → chat with two real devices.
+
+**7. Android/iOS signing keys and `eas.json`.**
+Keystores (`*.jks`, `*.p12`, `*.key`) are ignored, which is correct. Back them up
+somewhere private (a password manager or secure vault), because losing them means
+you cannot publish updates to the same store listing.
+
+**8. Small housekeeping risks.**
+- `assets/icon.png` and `assets/ulab-logo.jpg` are 1×1 placeholders.
+- `config/constants.ts` duplicates Dhaka constants now living in `lib/dhaka.ts`.
+- `__tests__` contains duplicate scaffolding (ignored by Git).
+- `ASSUMPTIONS.md` contains a TODO for the exact ULAB campus coordinates.
+
+None of these are security holes, but they are exactly the kind of thing that
+confuses a future maintainer.
+
+### 7.3 The four checks to run before every release
+
+1. **Secrets check** — `git status` shows no `.env`; run the search commands in
+   `SECURITY-CHECKLIST.md`.
+2. **Rules check** — sign in as two different test users and confirm neither can
+   read the other's notifications or chats, and that a second Accept is refused.
+3. **Privacy check** — search a person and confirm what is exposed matches the
+   decision you made in risk #1.
+4. **Build check** — `npm run typecheck`, `npm run lint`, `npm test`,
+   `npm run export:web` all pass.
+
+`SECURITY-CHECKLIST.md` turns these into a tick-box list.
+
+---
+
+## Part 8 — Updating the app safely (Git for non-coders)
+
+Git is a time machine for your files. Every time you finish a piece of work, you
+"commit" a snapshot with a short message. You can then compare, undo, or go back
+to any snapshot.
+
+The repository has now been created in this folder with a first commit.
+
+### The everyday loop
+
+```bash
+git status                     # what changed?
+git diff                       # show the actual changes
+git add <file>                 # choose the files to save
+git commit -m "what I changed" # save the snapshot
+```
+
+### Before you start any update
+
+```bash
+git status                     # must be clean, or commit/stash first
+```
+
+### If something goes wrong
+
+```bash
+git log --oneline              # list snapshots
+git diff <snapshot>            # compare with an old snapshot
+git restore <file>             # throw away changes to one file
+```
+
+`git restore` is destructive — it discards uncommitted work in that file. When in
+doubt, commit first, then experiment.
+
+### Rules of thumb
+
+- **One change per commit.** "Add voice notes" is a good commit; "fix everything"
+  is not.
+- **Never commit `.env`.** The ignore file already protects you.
+- **Run the four checks before committing** (typecheck, lint, test, export).
+- **Do not commit `node_modules`, `dist`, or `.expo`.** Already ignored.
+- **Adding a new dependency?** Commit `package.json` **and** `package-lock.json`
+  together so everyone installs the same versions.
+- **If you ever paste a key by accident**, do not just delete the line and
+  commit — it stays in history. Rotate (regenerate) the key immediately and, if
+  the repo was ever pushed, clean the history.
+
+### What is in the first commit
+
+All source code, config, SQL, tests, assets and documentation. It excludes your
+private `.env`, installed libraries, build output, caches and the test-harness
+duplicates.
+
+---
+
+## Part 9 — Small dictionary
+
+| Word | Plain meaning |
+| --- | --- |
+| **Expo** | The toolkit that builds one codebase into iPhone, Android and web apps. |
+| **React Native** | The system that lets JavaScript draw real phone screens. |
+| **Component** | A reusable piece of screen (button, card, map). |
+| **Hook** | A function whose name starts with `use` that lets a component use shared state. |
+| **Store** | A shared notebook of data that many screens read. |
+| **Backend** | The part that stores data and enforces rules, away from the screen. |
+| **Supabase** | A hosted database + login + file storage service built on PostgreSQL. |
+| **PostgreSQL / SQL** | A powerful database and the language used to give it instructions. |
+| **Migration** | A numbered SQL file that upgrades the database schema. |
+| **RLS (Row Level Security)** | A database rule saying exactly who may read or change each row. |
+| **Policy** | One such rule (e.g. "you may update only your own profile"). |
+| **RPC** | Calling a function that lives in the database (e.g. `accept_request`). |
+| **Trigger** | Code the database runs automatically when a row is inserted. |
+| **Realtime** | Live updates pushed to the app when data changes. |
+| **OTP** | One-Time Password — the 6-digit code sent to your email. |
+| **TypeScript** | JavaScript with labels that let the computer catch mistakes early. |
+| **Lint** | Automatic style and bug checking. |
+| **Git / commit** | The time machine for files; a commit is one saved snapshot. |
+| **Tile** | One small square image of a map; the map is a jigsaw of tiles. |
+| **Geocoding** | Turning an address into coordinates; reverse geocoding does the opposite. |
+| **Demo mode** | Running entirely on the device with fake data. |
+| **Live mode** | Running against the real database. |
+| **PII** | Personally Identifiable Information — phone, address, student ID, face. |
+
+---
+
+### Where to look next
+
+- **"How do I run it?"** → `README.md`
+- **"Why does it behave this way?"** → `ASSUMPTIONS.md`
+- **"Is it safe to release?"** → `SECURITY-CHECKLIST.md`
+- **"What does this file do?"** → this document

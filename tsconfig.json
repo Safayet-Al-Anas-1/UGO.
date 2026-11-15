@@ -1,0 +1,12 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@/*": ["./*"]
+    },
+    "types": ["jest"]
+  },
+  "include": ["app/**/*.ts", "app/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "features/**/*.ts", "features/**/*.tsx", "stores/**/*.ts", "lib/**/*.ts", "config/**/*.ts", "constants/**/*.ts", "i18n/**/*.ts", "__tests__/**/*.test.ts"],
+  "exclude": ["node_modules", "__tests__/node_modules", "dist", "web-build"]
+}
