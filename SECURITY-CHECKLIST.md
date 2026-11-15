@@ -16,10 +16,11 @@ Icons: **✅ done and verified** · **⚠️ decide or fix** · **❌ must not s
 - [ ] No real student data, screenshots or exports were accidentally added.
 - [ ] `git diff` — nothing looks like a key, token or password.
 
-Secret scan (searches only tracked files; empty output = good):
+Secret scan (searches only tracked source files; empty output and exit code 1 =
+good; `*.md` files are skipped because they mention these words on purpose):
 
 ```bash
-git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|eyJhbGciOi[A-Za-z0-9_-]{20,}"
+git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|eyJhbGciOi[A-Za-z0-9_-]{20,}" -- . ':(exclude)*.md'
 ```
 
 - [ ] The command above printed nothing.
@@ -211,6 +212,6 @@ Use two real accounts (not demo) on two devices:
 
 ```bash
 npm run typecheck && npm run lint && npm test && npm run export:web
-git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|eyJhbGciOi[A-Za-z0-9_-]{20,}"
+git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|eyJhbGciOi[A-Za-z0-9_-]{20,}" -- . ':(exclude)*.md'
 git ls-files .env
 ```
