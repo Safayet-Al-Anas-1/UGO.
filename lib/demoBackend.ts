@@ -11,6 +11,7 @@ import type {
   Message,
   MessageAttachmentKind,
   Moment,
+  MomentComment,
   MomentView,
   NotificationCategory,
   ParcelDetails,
@@ -164,7 +165,11 @@ function sweepExpired(t: Tables) {
     if (r.status === "open" && new Date(r.expires_at).getTime() < t0) r.status = "expired";
   }
   const moments = arr<Moment>(t, "moments").filter((m) => new Date(m.expires_at).getTime() > t0);
+  const alive = new Set(moments.map((m) => m.id));
   t.moments = moments as unknown as Row[];
+  if (t.moment_comments) {
+    t.moment_comments = arr<MomentComment>(t, "moment_comments").filter((c) => alive.has(c.moment_id)) as unknown as Row[];
+  }
 }
 
 function fareFor(service: ServiceType, distanceKm: number, durationMin: number): number {
@@ -478,12 +483,25 @@ class DemoBackend {
       return [...arr<Moment>(t, "moments")].sort((a, b) => b.created_at.localeCompare(a.created_at));
     }, "moments");
   }
-  async createMoment(actorId: string, input: { media: Moment["media"]; media_path?: string | null; text?: string | null; bg_color?: string | null; caption?: string | null }): Promise<Moment> {
+  async createMoment(actorId: string, input: {
+    media: Moment["media"];
+    media_path?: string | null;
+    text?: string | null;
+    bg_color?: string | null;
+    text_color?: string | null;
+    caption?: string | null;
+    expiryHours?: number;
+  }): Promise<Moment> {
+    const hours = Math.min(
+      APP_CONFIG.momentExpiryHours,
+      Math.max(1, Math.round(input.expiryHours ?? APP_CONFIG.momentExpiryHours)),
+    );
     return withDb((t) => {
       const moment: Moment = {
         id: uid("mom"), user_id: actorId, media: input.media, media_path: input.media_path ?? null,
-        text: input.text ?? null, bg_color: input.bg_color ?? null, caption: input.caption ?? null,
-        created_at: now(), expires_at: new Date(Date.now() + APP_CONFIG.momentExpiryHours * 3600000).toISOString(),
+        text: input.text ?? null, bg_color: input.bg_color ?? null, text_color: input.text_color ?? null,
+        caption: input.caption ?? null, created_at: now(),
+        expires_at: new Date(Date.now() + hours * 3600000).toISOString(),
       };
       (t.moments ??= []).push(moment as unknown as Row);
       const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
@@ -492,7 +510,7 @@ class DemoBackend {
       return moment;
     }, "moments");
   }
-  async updateMoment(actorId: string, momentId: string, input: { text?: string | null; caption?: string | null }): Promise<boolean> {
+  async updateMoment(actorId: string, momentId: string, input: { text?: string | null; caption?: string | null; text_color?: string | null }): Promise<boolean> {
     const snapshot = await readTables();
     const target = arr<Moment>(snapshot, "moments").find((m) => m.id === momentId);
     if (!target || target.user_id !== actorId) return false;
@@ -501,6 +519,7 @@ class DemoBackend {
       if (!m || m.user_id !== actorId) return;
       if (input.text !== undefined) m.text = input.text;
       if (input.caption !== undefined) m.caption = input.caption;
+      if (input.text_color !== undefined) m.text_color = input.text_color;
       m.edited_at = now();
     }, "moments");
     return true;
@@ -515,6 +534,7 @@ class DemoBackend {
       if (i < 0) return;
       moments.splice(i, 1);
       t.moment_views = arr<MomentView>(t, "moment_views").filter((v) => v.moment_id !== momentId) as unknown as Row[];
+      t.moment_comments = arr<MomentComment>(t, "moment_comments").filter((c) => c.moment_id !== momentId) as unknown as Row[];
       t.notifications = arr<AppNotification>(t, "notifications").filter(
         (n) => !(n.target_type === "moment" && n.target_id === momentId),
       ) as unknown as Row[];
@@ -536,6 +556,38 @@ class DemoBackend {
   async listSeenMomentIds(viewerId: string): Promise<string[]> {
     const t = await readTables();
     return arr<MomentView>(t, "moment_views").filter((v) => v.viewer_id === viewerId).map((v) => v.moment_id);
+  }
+  async listMomentComments(momentId: string): Promise<MomentComment[]> {
+    return withDb((t) => {
+      sweepExpired(t);
+      return arr<MomentComment>(t, "moment_comments")
+        .filter((c) => c.moment_id === momentId)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    }, "moments");
+  }
+  async addMomentComment(actorId: string, momentId: string, text: string): Promise<MomentComment | null> {
+    const body = text.trim();
+    if (!body) return null;
+    const snapshot = await readTables();
+    if (!arr<Moment>(snapshot, "moments").some((m) => m.id === momentId)) return null;
+    return withDb((t) => {
+      const comment: MomentComment = {
+        id: uid("mcom"), moment_id: momentId, user_id: actorId, text: body, created_at: now(),
+      };
+      (t.moment_comments ??= []).push(comment as unknown as Row);
+      return comment;
+    }, "moments");
+  }
+  async deleteMomentComment(actorId: string, commentId: string): Promise<boolean> {
+    const snapshot = await readTables();
+    const target = arr<MomentComment>(snapshot, "moment_comments").find((c) => c.id === commentId);
+    if (!target || target.user_id !== actorId) return false;
+    await withDb((t) => {
+      const comments = arr<MomentComment>(t, "moment_comments");
+      const i = comments.findIndex((c) => c.id === commentId && c.user_id === actorId);
+      if (i >= 0) comments.splice(i, 1);
+    }, "moments");
+    return true;
   }
 
   // ---- Community ----

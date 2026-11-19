@@ -12,7 +12,7 @@ import { isDemoMode, supabase } from "@/lib/supabase";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { DEMO_OTP } from "@/lib/demoClient";
 import { backend } from "@/lib/backend";
-import { EMAIL_RE, checkEmailDomain, normalizeEmail } from "@/lib/email";
+import { EMAIL_RE, isUlabEmail, normalizeEmail } from "@/lib/email";
 import { useT } from "@/i18n";
 import { colors, gradients, radius, spacing, typography } from "@/constants/theme";
 
@@ -27,16 +27,10 @@ export default function Login() {
   async function sendOtp() {
     const clean = normalizeEmail(email);
     if (!EMAIL_RE.test(clean)) return setError(t("auth.invalidEmail"));
+    if (!isUlabEmail(clean)) return setError(t("auth.ulabOnly"));
     setError("");
     setLoading(true);
     try {
-      if (!isDemoMode) {
-        const domain = await checkEmailDomain(clean);
-        if (domain === "no-mail") {
-          setError(t("auth.noMailbox"));
-          return;
-        }
-      }
       const { error: authError } = await supabase.auth.signInWithOtp({ email: clean });
       if (authError) return setError(authError.message);
       router.push({ pathname: "/(auth)/otp", params: { email: clean } });

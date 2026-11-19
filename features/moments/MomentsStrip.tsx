@@ -76,7 +76,7 @@ export function MomentsStrip() {
           </Pressable>
         ))}
 
-        {groups.length === 0 ? (
+        {groups.length === 0 && myMoments.length === 0 ? (
           <View style={styles.hint}>
             <Text style={styles.hintText}>{t("moments.noMoments")}</Text>
           </View>

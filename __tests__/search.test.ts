@@ -1,4 +1,4 @@
-import { MIN_PEOPLE_QUERY, matchesPerson, rankPerson } from "@/lib/people";
+import { MIN_PEOPLE_QUERY, matchesPerson, rankPeople, scorePerson } from "@/lib/people";
 import { bdLocalPhone, formatPhone, isValidPhone, normalizePhone } from "@/lib/phone";
 import { localSuggestions, parseGoogleSuggestions, parseNominatimPlaces } from "@/lib/places";
 import type { Profile } from "@/lib/types";
@@ -18,9 +18,39 @@ const rafi: Profile = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
+const nusrat: Profile = {
+  id: "u2",
+  first_name: "Nusrat",
+  middle_name: null,
+  last_name: "Jahan",
+  university_id: "211014203",
+  email: "nusrat@ulab.demo",
+  phone: "+8801711002203",
+  address: "Mirpur 10, Dhaka",
+  avatar_path: null,
+  rating: 4.7,
+  is_provider: true,
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+const tanvir: Profile = {
+  id: "u3",
+  first_name: "Tanvir",
+  middle_name: null,
+  last_name: "Ahmed",
+  university_id: "211014204",
+  email: "tanvir@ulab.demo",
+  phone: "+8801711002204",
+  address: "Mohakhali, Dhaka",
+  avatar_path: null,
+  rating: 4.6,
+  is_provider: true,
+  created_at: "2026-01-01T00:00:00Z",
+};
+
 describe("people search", () => {
   it("matches name, roll, phone, email and address", () => {
-    expect(MIN_PEOPLE_QUERY).toBe(2);
+    expect(MIN_PEOPLE_QUERY).toBe(1);
     expect(matchesPerson(rafi, "rafi")).toBe(true);
     expect(matchesPerson(rafi, "RAFI")).toBe(true);
     expect(matchesPerson(rafi, "211014202")).toBe(true);
@@ -31,11 +61,30 @@ describe("people search", () => {
     expect(matchesPerson(rafi, "nusrat")).toBe(false);
   });
 
-  it("ignores empty queries and ranks exact roll/phone matches first", () => {
-    expect(matchesPerson(rafi, "   ")).toBe(false);
-    expect(rankPerson(rafi, "211014202")).toBe(0);
-    expect(rankPerson(rafi, "1711002202")).toBe(0);
-    expect(rankPerson(rafi, "rafi")).toBe(1);
+  it("suggests by first letter and ranks name prefixes above email prefixes", () => {
+    const rows = rankPeople([rafi, nusrat, tanvir], "n");
+    expect(rows[0].first_name).toBe("Nusrat");
+    expect(rows.map((p) => p.first_name)).toEqual(["Nusrat"]);
+  });
+
+  it("tolerates typos in names and emails", () => {
+    expect(rankPeople([rafi, nusrat, tanvir], "nesrat")[0].first_name).toBe("Nusrat");
+    expect(rankPeople([rafi, nusrat, tanvir], "nasrut")[0].first_name).toBe("Nusrat");
+    expect(rankPeople([rafi, nusrat, tanvir], "nusratt@ulab.demo")[0].first_name).toBe("Nusrat");
+    expect(scorePerson(nusrat, "nusrat")).toBeLessThan(scorePerson(rafi, "nusrat") ?? Infinity);
+  });
+
+  it("narrows to the single account when the full name or email is exact", () => {
+    const rows = rankPeople([rafi, nusrat, tanvir], "nusrat jahan");
+    expect(rows.map((p) => p.first_name)).toEqual(["Nusrat"]);
+    const byEmail = rankPeople([rafi, nusrat, tanvir], "rafi@ulab.demo");
+    expect(byEmail.map((p) => p.first_name)).toEqual(["Rafi"]);
+  });
+
+  it("still ranks exact roll/phone matches first", () => {
+    expect(scorePerson(rafi, "211014202")).toBe(0);
+    expect(scorePerson(rafi, "1711002202")).toBe(0);
+    expect(scorePerson(rafi, "rafi")).toBe(505);
   });
 });
 

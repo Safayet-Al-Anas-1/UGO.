@@ -14,6 +14,8 @@ import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
 
 const BG_COLORS = ["#1E56C8", "#3BA5DB", "#F5B921", "#16A34A", "#E0529C", "#7C4DFF", "#F97316", "#0EA5A5", "#0B1220"];
+const TEXT_COLORS = ["#FFFFFF", "#0B1220", "#F5B921", "#FF5A5F", "#3BA5DB", "#34D399"];
+const QUICK_HOURS = [1, 6, 12, 24];
 type Mode = "text" | "photo" | "video";
 
 export default function CreateMoment() {
@@ -23,7 +25,9 @@ export default function CreateMoment() {
   const [mode, setMode] = useState<Mode>("text");
   const [text, setText] = useState("");
   const [bg, setBg] = useState(BG_COLORS[0]);
+  const [textColor, setTextColor] = useState(TEXT_COLORS[0]);
   const [caption, setCaption] = useState("");
+  const [hours, setHours] = useState<number>(APP_CONFIG.momentExpiryHours);
   const [mediaUri, setMediaUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -61,7 +65,9 @@ export default function CreateMoment() {
         media_path: mode === "text" ? null : mediaUri,
         text: mode === "text" ? text.trim() : null,
         bg_color: mode === "text" ? bg : null,
+        text_color: textColor,
         caption: caption.trim() || null,
+        expiryHours: hours,
       });
       router.back();
     } finally {
@@ -93,7 +99,7 @@ export default function CreateMoment() {
                 placeholder={t("moments.writeSomething")}
                 placeholderTextColor="rgba(255,255,255,0.7)"
                 multiline
-                style={styles.previewInput}
+                style={[styles.previewInput, { color: textColor }]}
                 maxLength={200}
               />
             </LinearGradient>
@@ -139,6 +145,19 @@ export default function CreateMoment() {
           </>
         )}
 
+        <Text style={styles.label}>{t("moments.textColor")}</Text>
+        <View style={styles.swatches}>
+          {TEXT_COLORS.map((c) => (
+            <Pressable
+              key={c}
+              onPress={() => setTextColor(c)}
+              accessibilityLabel={`text color ${c}`}
+              accessibilityState={{ selected: textColor === c }}
+              style={[styles.colorSwatch, { backgroundColor: c }, textColor === c && styles.colorSwatchActive]}
+            />
+          ))}
+        </View>
+
         <Text style={styles.label}>{t("moments.caption")}</Text>
         <TextInput
           value={caption}
@@ -148,6 +167,45 @@ export default function CreateMoment() {
           style={styles.captionInput}
           maxLength={140}
         />
+
+        <View style={styles.expiryHead}>
+          <Text style={styles.label}>{t("moments.keepFor")}</Text>
+          <View style={styles.quickHours}>
+            {QUICK_HOURS.map((h) => (
+              <Pressable
+                key={h}
+                onPress={() => setHours(h)}
+                style={[styles.hourChip, hours === h && styles.hourChipActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: hours === h }}
+              >
+                <Text style={[styles.hourChipText, hours === h && styles.hourChipTextActive]}>{h}h</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        <View style={styles.stepperRow}>
+          <Pressable
+            onPress={() => setHours((h) => Math.max(1, h - 1))}
+            disabled={hours <= 1}
+            style={[styles.stepBtn, hours <= 1 && styles.stepOff]}
+            accessibilityRole="button"
+            accessibilityLabel={t("moments.lessTime")}
+          >
+            <Ionicons name="remove" size={20} color={colors.text} />
+          </Pressable>
+          <Text style={styles.stepValue}>{hours}h</Text>
+          <Pressable
+            onPress={() => setHours((h) => Math.min(APP_CONFIG.momentExpiryHours, h + 1))}
+            disabled={hours >= APP_CONFIG.momentExpiryHours}
+            style={[styles.stepBtn, hours >= APP_CONFIG.momentExpiryHours && styles.stepOff]}
+            accessibilityRole="button"
+            accessibilityLabel={t("moments.moreTime")}
+          >
+            <Ionicons name="add" size={20} color={colors.text} />
+          </Pressable>
+          <Text style={styles.expiryHint}>{t("moments.expiryHint")}</Text>
+        </View>
       </ScrollView>
 
       <View style={styles.footer}>
@@ -177,5 +235,18 @@ const styles = StyleSheet.create({
   retake: { position: "absolute", bottom: spacing.md, right: spacing.md, flexDirection: "row", gap: 6, alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.full },
   retakeText: { color: colors.white, fontWeight: "700", fontSize: 13 },
   captionInput: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, fontSize: 16, color: colors.text, minHeight: 52 },
+  colorSwatch: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: colors.border },
+  colorSwatchActive: { borderColor: colors.primary, transform: [{ scale: 1.1 }] },
+  expiryHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.sm },
+  quickHours: { flexDirection: "row", gap: spacing.xs },
+  hourChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, backgroundColor: colors.surfaceAlt },
+  hourChipActive: { backgroundColor: colors.primary },
+  hourChipText: { fontSize: 13, fontWeight: "800", color: colors.textMuted },
+  hourChipTextActive: { color: colors.white },
+  stepperRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  stepBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceAlt, alignItems: "center", justifyContent: "center" },
+  stepOff: { opacity: 0.4 },
+  stepValue: { minWidth: 44, textAlign: "center", fontSize: 17, fontWeight: "800", color: colors.text },
+  expiryHint: { flex: 1, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
   footer: { padding: spacing.lg, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
 });

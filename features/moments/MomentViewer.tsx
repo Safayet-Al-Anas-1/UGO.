@@ -11,17 +11,17 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
-import { saveImageToDevice } from "@/lib/saveMedia";
-import { displayName, type Moment, type Profile } from "@/lib/types";
+import { displayName, type Moment, type MomentComment, type Profile } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
-import { useDataStore, profileById } from "@/stores/dataStore";
+import { useDataStore, blockedUserIds, profileById } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
 import { useInterestStore } from "@/stores/interestStore";
 import { toast } from "@/stores/toastStore";
 
 const REACTIONS = ["❤️", "😂", "👍", "🔥", "😮"];
+const TEXT_COLORS = ["#FFFFFF", "#0B1220", "#F5B921", "#FF5A5F", "#3BA5DB", "#34D399"];
 
 function VideoMoment({ uri, paused, fit, onEnded }: { uri: string; paused: boolean; fit: "cover" | "contain"; onEnded: () => void }) {
   const player = useVideoPlayer(uri, (p) => {
@@ -101,10 +101,16 @@ function Viewer() {
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
   const [editCaption, setEditCaption] = useState("");
+  const [editColor, setEditColor] = useState(TEXT_COLORS[0]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveNotice, setSaveNotice] = useState<{ text: string; tone: "success" | "danger" } | null>(null);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showComments, setShowComments] = useState(false);
+  const [comments, setComments] = useState<MomentComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentText, setCommentText] = useState("");
+  const [commentBusy, setCommentBusy] = useState(false);
+  const blocks = useDataStore((s) => s.blocks);
+  const hidden = useMemo(() => blockedUserIds(blocks, actorId), [blocks, actorId]);
 
   const current = playlist[index] ?? null;
   const currentId = current?.id ?? null;
@@ -153,7 +159,7 @@ function Viewer() {
   // It also freezes while an owner overlay is open so edit/delete can't hit
   // a moment that auto-advanced underneath the sheet.
   useEffect(() => {
-    if (paused || menuOpen || editing || confirmDelete || showViewers || !currentId) return;
+    if (paused || menuOpen || editing || confirmDelete || showViewers || showComments || !currentId) return;
     const start = Date.now() - getProgress() * duration * 1000;
     const id = setInterval(() => {
       const p = Math.min(1, (Date.now() - start) / 1000 / duration);
@@ -165,7 +171,7 @@ function Viewer() {
       }
     }, 50);
     return () => clearInterval(id);
-  }, [paused, menuOpen, editing, confirmDelete, showViewers, currentId, duration, next, getProgress, current, isOwner, actorId]);
+  }, [paused, menuOpen, editing, confirmDelete, showViewers, showComments, currentId, duration, next, getProgress, current, isOwner, actorId]);
 
   // Gesture state lives in a ref; handlers reach it through deferred callbacks only.
   const gesture = useRef({ x: 0, y: 0, time: 0, moved: false });
@@ -229,6 +235,7 @@ function Viewer() {
     setMenuOpen(false);
     setEditText(current.text ?? "");
     setEditCaption(current.caption ?? "");
+    setEditColor(current.text_color ?? TEXT_COLORS[0]);
     setEditing(true);
   }
 
@@ -240,6 +247,7 @@ function Viewer() {
       const ok = await backend.updateMoment(actorId, current.id, {
         text: current.media === "text" ? editText.trim() : current.text,
         caption: editCaption.trim() || null,
+        text_color: editColor,
       });
       if (ok) toast(t("moments.momentUpdated"), "success");
       setEditing(false);
@@ -261,18 +269,35 @@ function Viewer() {
     }
   }
 
-  async function savePhoto() {
-    if (!current?.media_path) return;
-    const outcome = await saveImageToDevice(current.media_path);
-    setSaveNotice(
-      outcome === "saved"
-        ? { text: t("common.photoSaved"), tone: "success" }
-        : outcome === "denied"
-          ? { text: t("common.permissionNeeded"), tone: "danger" }
-          : { text: t("common.saveFailed"), tone: "danger" },
-    );
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setSaveNotice(null), 2600);
+  async function openComments() {
+    if (!current) return;
+    setShowComments(true);
+    setCommentsLoading(true);
+    try {
+      setComments(await backend.listMomentComments(current.id));
+    } finally {
+      setCommentsLoading(false);
+    }
+  }
+
+  async function sendComment() {
+    if (!current || !actorId || !commentText.trim() || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      const comment = await backend.addMomentComment(actorId, current.id, commentText);
+      if (comment) {
+        setComments((list) => [...list, comment]);
+        setCommentText("");
+      }
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
+  async function removeComment(commentId: string) {
+    if (!actorId) return;
+    const ok = await backend.deleteMomentComment(actorId, commentId);
+    if (ok) setComments((list) => list.filter((c) => c.id !== commentId));
   }
 
   if (!current) {
@@ -285,6 +310,8 @@ function Viewer() {
   }
 
   const bg = current.bg_color ?? "#1E56C8";
+  const textColor = current.text_color ?? colors.white;
+  const visibleComments = comments.filter((c) => !hidden.has(c.user_id));
 
   return (
     <View style={styles.root} {...pan.panHandlers}>
@@ -308,7 +335,7 @@ function Viewer() {
         </View>
       ) : (
         <LinearGradient colors={[bg, shade(bg)]} style={[StyleSheet.absoluteFill, styles.textLayer]}>
-          <Text style={styles.textMoment}>{current.text}</Text>
+          <Text style={[styles.textMoment, { color: textColor }]}>{current.text}</Text>
         </LinearGradient>
       )}
       <View style={styles.scrimTop} pointerEvents="none" />
@@ -330,6 +357,14 @@ function Viewer() {
           <Text style={styles.ownerName}>{displayName(owner)}{isOwner ? " · " + t("moments.yourMoment") : ""}</Text>
           <Text style={styles.time}>{timeAgo(current.created_at, t)}{current.edited_at ? ` · ${t("common.edited")}` : ""}</Text>
         </View>
+        <Pressable
+          onPress={() => void openComments()}
+          style={styles.headerBtn}
+          accessibilityRole="button"
+          accessibilityLabel={t("moments.comments")}
+        >
+          <Ionicons name="chatbubble-outline" size={18} color={colors.white} />
+        </Pressable>
         {current.media !== "text" ? (
           <Pressable
             onPress={() => setFitMode((m) => (m === "fill" ? "fit" : "fill"))}
@@ -338,11 +373,6 @@ function Viewer() {
             accessibilityLabel={fitMode === "fill" ? t("moments.fitContain") : t("moments.fitFill")}
           >
             <Ionicons name={fitMode === "fill" ? "contract-outline" : "expand-outline"} size={18} color={colors.white} />
-          </Pressable>
-        ) : null}
-        {current.media === "photo" && current.media_path ? (
-          <Pressable onPress={() => void savePhoto()} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={t("common.savePhoto")}>
-            <Ionicons name="download-outline" size={18} color={colors.white} />
           </Pressable>
         ) : null}
         {isOwner ? (
@@ -361,21 +391,10 @@ function Viewer() {
         </Pressable>
       </View>
 
-      {saveNotice ? (
-        <View style={[styles.notice, saveNotice.tone === "danger" && styles.noticeDanger]} pointerEvents="none">
-          <Ionicons
-            name={saveNotice.tone === "success" ? "checkmark-circle" : "alert-circle"}
-            size={18}
-            color={saveNotice.tone === "success" ? colors.success : colors.danger}
-          />
-          <Text style={styles.noticeText}>{saveNotice.text}</Text>
-        </View>
-      ) : null}
-
       {/* Caption */}
       {current.caption ? (
         <View style={[styles.captionWrap, { bottom: isOwner ? 40 : 96 }]} pointerEvents="none">
-          <Text style={styles.caption}>{current.caption}</Text>
+          <Text style={[styles.caption, { color: textColor }]}>{current.caption}</Text>
         </View>
       ) : null}
 
@@ -423,6 +442,72 @@ function Viewer() {
                 </View>
               ))}
             </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Comments */}
+      <Modal visible={showComments} transparent animationType="slide" onRequestClose={() => setShowComments(false)}>
+        <Pressable style={styles.sheetScrim} onPress={() => setShowComments(false)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>
+              {t("moments.comments")}{visibleComments.length > 0 ? ` · ${visibleComments.length}` : ""}
+            </Text>
+            {commentsLoading ? (
+              <ActivityIndicator color={colors.primary} />
+            ) : (
+              <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
+                {visibleComments.length === 0 ? <Text style={styles.emptyText}>{t("moments.noComments")}</Text> : null}
+                {visibleComments.map((comment) => {
+                  const author = profileById(profiles, comment.user_id);
+                  return (
+                    <View key={comment.id} style={styles.commentRow}>
+                      <Avatar profile={author} size={36} />
+                      <View style={styles.commentBody}>
+                        <Text style={styles.commentName}>{displayName(author)}</Text>
+                        <Text style={styles.commentText}>{comment.text}</Text>
+                        <Text style={styles.commentTime}>{timeAgo(comment.created_at, t)}</Text>
+                      </View>
+                      {comment.user_id === actorId ? (
+                        <Pressable
+                          onPress={() => void removeComment(comment.id)}
+                          accessibilityRole="button"
+                          accessibilityLabel={t("moments.deleteComment")}
+                          style={styles.commentDelete}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            )}
+            <View style={styles.commentInputRow}>
+              <TextInput
+                value={commentText}
+                onChangeText={setCommentText}
+                placeholder={t("moments.addComment")}
+                placeholderTextColor={colors.textMuted}
+                style={styles.commentInput}
+                maxLength={200}
+                onSubmitEditing={() => void sendComment()}
+              />
+              <Pressable
+                onPress={() => void sendComment()}
+                disabled={!commentText.trim() || commentBusy}
+                style={[styles.commentSend, (!commentText.trim() || commentBusy) && styles.editDisabled]}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.send")}
+              >
+                {commentBusy ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Ionicons name="send" size={18} color={colors.white} />
+                )}
+              </Pressable>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -476,6 +561,19 @@ function Viewer() {
               placeholderTextColor={colors.textMuted}
               style={[styles.editInput, styles.editInputSingle]}
             />
+            <Text style={styles.editLabel}>{t("moments.textColor")}</Text>
+            <View style={styles.editColors}>
+              {TEXT_COLORS.map((c) => (
+                <Pressable
+                  key={c}
+                  onPress={() => setEditColor(c)}
+                  style={[styles.editColor, { backgroundColor: c }, editColor === c && styles.editColorActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: editColor === c }}
+                  accessibilityLabel={`text color ${c}`}
+                />
+              ))}
+            </View>
             <View style={styles.editActions}>
               <Pressable style={styles.editCancel} onPress={() => setEditing(false)} disabled={saving} accessibilityRole="button">
                 <Text style={styles.editCancelText}>{t("common.cancel")}</Text>
@@ -548,9 +646,21 @@ const styles = StyleSheet.create({
   viewerName: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.text },
   viewerTime: { fontSize: 12, color: colors.textMuted },
   headerBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
-  notice: { position: "absolute", top: 82, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.white, borderRadius: radius.full, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, zIndex: 30 },
-  noticeDanger: { backgroundColor: colors.dangerSoft },
-  noticeText: { fontSize: 13, fontWeight: "700", color: colors.text },
+  commentRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, paddingVertical: spacing.sm },
+  commentBody: { flex: 1, gap: 2 },
+  commentName: { fontSize: 14, fontWeight: "800", color: colors.text },
+  commentText: { fontSize: 14, color: colors.text, lineHeight: 19 },
+  commentTime: { fontSize: 11, color: colors.textMuted },
+  commentDelete: { padding: spacing.xs },
+  commentInputRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
+  commentInput: {
+    flex: 1, height: 44, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: spacing.lg, fontSize: 14, color: colors.text, backgroundColor: colors.surfaceAlt,
+  },
+  commentSend: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  editColors: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  editColor: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: colors.border },
+  editColorActive: { borderColor: colors.primary, transform: [{ scale: 1.08 }] },
   sheetItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md },
   sheetItemText: { fontSize: 16, fontWeight: "700", color: colors.text },
   sheetCancelItem: { marginTop: spacing.sm, backgroundColor: colors.surfaceAlt, justifyContent: "center" },

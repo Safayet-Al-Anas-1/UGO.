@@ -33,12 +33,14 @@ git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-
 
 - [ ] `npm run typecheck` passes.
 - [ ] `npm run lint` passes.
-- [ ] `npm test` passes (79 checks: pricing 6, tiles 15, search 7, acceptance 23,
-  blocking 5, recommendations 15, email 8).
+- [ ] `npm test` passes (83 checks: pricing 6, tiles 15, search 10, acceptance 27,
+  blocking 5, recommendations 15, email 5).
 - [ ] `npm run export:web` succeeds.
-- [ ] I clicked through the golden paths in a browser: login → request → accept →
-  chat → search → post → open comments sheet → open photo viewer → block and
-  unblock a contact → switch For you / Latest.
+- [ ] I clicked through the golden paths in a browser: ULAB-only login (non-ULAB
+  address rejected) → request → accept → chat → search (one-letter prefix and a
+  typo) → post → open comments sheet → open photo viewer → create a 1h moment
+  with a custom text colour → add/delete a moment comment → block and unblock a
+  contact → switch For you / Latest.
 
 ### App identity & assets
 
@@ -175,8 +177,8 @@ Use two real accounts (not demo) on two devices:
 ## D. Demo-mode safety
 
 - [ ] Demo builds are not publicly hosted or linked from the official site.
-- [ ] Demo login (`any email` + `123456`) is understood to be **no security at
-  all**.
+- [ ] Demo login (any `@ulab.edu.bd` address + `123456`, nothing emailed) is
+  understood to be **no security at all**.
 - [ ] Demo data is treated as disposable: clearing browser data deletes it.
 - [ ] No real student data is ever entered into a demo build.
 - [ ] Screenshots and demos use the four seeded students only (Ayesha, Rafi,

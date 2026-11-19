@@ -18,10 +18,12 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   same data). Unseen-first ordering, gradient/grey rings, and a full-screen viewer with
   segmented progress, tap/hold/swipe gestures, auto-advance (5s photo / up to 15s video),
   replies & reactions, per-viewer seen state, and a viewer list for the owner.
-  Photos can fill the screen or show whole against a dulled, blurred backdrop; you can
-  save any story photo to the device. The owner can edit the text/caption or delete a
-  story after posting. Create from camera/gallery (photo, short video, or text +
-  background) with a caption; media is compressed and Moments expire after 24h.
+  Photos can fill the screen or show whole against a dulled, blurred backdrop. Posts
+  are view-only by design (no download/save). The owner can edit the text, caption,
+  and text colour, or delete a story after posting. Create from camera/gallery (photo,
+  short video, or text + background) with a caption and a custom text colour; choose
+  a lifetime from **1 to 24 hours** (1h, 6h, 12h, 24h chips or a stepper). Each moment
+  has a comment thread; anyone can comment and delete only their own comment.
 - **Ride Share** — a full-screen Dhaka map (pan/zoom, locate-me, live member markers,
   route polyline). Book a **Bike**, **Car**, or **Parcel** with pickup (current location,
   editable by search or drag-pin) and a Dhaka-only destination autocomplete. Live
@@ -55,9 +57,12 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   authors, and community engagement. Liking, commenting, sharing, watching a post for
   a full minute, or finishing a Moment teaches the on-device profile more of what you
   like; "Latest" is always one tap away.
-- **Global search** — find students by name, roll number, phone, email or address, and
-  search places (Google Places when a key is set, OpenStreetMap otherwise) from the home
-  app bar; a selected place becomes your ride destination.
+- **Global search** — student search starts from the first letter and ranks by fit:
+  names and emails that start with the typed text come first, a full name or email
+  match narrows to that one account, and typos like `nesrat` / `nasrut` still find
+  `Nusrat`. Search also matches roll number, phone and address. Places search uses
+  Google Places when a key is set and OpenStreetMap otherwise; a selected place
+  becomes your ride destination.
 - **Home** — app bar (logo + bell), Moments strip, quick actions (Request Ride /
   Send Parcel), a floating "+" to compose a post, the live open-request feed, and
   latest community posts.
@@ -78,8 +83,8 @@ npm run web        # open in the browser
 npm start          # Expo Go / simulator / device
 ```
 
-Sign in with **any email** and OTP **`123456`**, or use a one-tap demo account on the
-login screen:
+Sign in with any **`@ulab.edu.bd`** address and OTP **`123456`** (the demo backend does
+not send email), or use a one-tap demo account on the login screen:
 
 | Account | Email | Vehicle |
 | --- | --- | --- |
@@ -88,12 +93,14 @@ login screen:
 | Nusrat Jahan | `nusrat@ulab.demo` | Toyota Aqua · White |
 | Tanvir Ahmed | `tanvir@ulab.demo` | Suzuki Gixxer · Black |
 
-**Email sign-in:** the address format is checked first, and in live mode the app asks
-Google DNS whether that domain publishes mail records — a deleted or nonexistent domain
-is rejected before any code is sent. That is a domain sanity check, not proof a mailbox
-exists: no app can read your inbox. The 6-digit code that arrives is the actual proof
-you own the address (Supabase Auth sends it; configure SMTP in Supabase for reliable
-delivery instead of the rate-limited default).
+**Email sign-in:** only `@ulab.edu.bd` addresses are accepted; anything else shows
+"Please use your university email — it must end with @ulab.edu.bd." and no code is
+sent. The code is sent **automatically** by Supabase Auth (`signInWithOtp`) — nobody
+types or forwards it by hand. In demo mode nothing leaves the device and the code is
+always `123456`; in live mode Supabase emails the 6-digit code, so configure SMTP in
+your Supabase project for reliable delivery instead of the rate-limited default. No app
+can open Gmail and read an inbox — the code arriving in that inbox is the proof that
+the address belongs to you.
 
 **Try the full loop:** sign in as Rafi and request a ride → switch to Nusrat and accept
 it from the open feed → Rafi gets a notification and sees Nusrat's card + live location,
@@ -164,8 +171,9 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 
 ## Configuration
 
-- `config/app.config.ts` — request expiry (10 min), Moment expiry (24h) and viewer
-  timing, notification categories, location/marker intervals, media compression targets.
+- `config/app.config.ts` — request expiry (10 min), Moment maximum lifetime (24h;
+  each one is set to 1–24h) and viewer timing, notification categories,
+  location/marker intervals, media compression targets.
 - `config/pricing.ts` — base + per-km + per-min fare rules for bike/car (parcel is a
   fraction of the car fare). All quotes render in BDT.
 
@@ -176,17 +184,18 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # jest — 79 tests (backend, pricing, search, tiles, blocking,
-                    #        recommendations, email validation)
+npm test            # jest — 83 tests (backend, pricing, search, tiles, blocking,
+                    #        recommendations, email validation, moments)
 npm run export:web  # static web build → dist/
 ```
 
 The test suite covers backend fan-out (excludes actor, respects mutes), atomic
 first-accept-wins, taken-only-requester notifications, auto-conversation creation,
-parcel lifecycle, request expiry, fares, Moment seen/expiry, posts, chat read
-receipts (including idempotence), people/place search, map tile math, two-way
-blocking, email format/domain checks, and the recommendation model (topic
-extraction, learning loop, dwell, ranking).
+parcel lifecycle, request expiry, fares, Moment seen/expiry (custom 1–24h lifetimes,
+clamping, comment cleanup), Moment comments (author-only deletion), posts, chat read
+receipts (including idempotence), people/place search (prefix, exact-name narrowing,
+typo tolerance), map tile math, two-way blocking, ULAB email validation, and the
+recommendation model (topic extraction, learning loop, dwell, ranking).
 
 ---
 

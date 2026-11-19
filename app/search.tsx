@@ -176,7 +176,7 @@ export default function SearchScreen() {
           <EmptyState
             icon={tab === "people" ? "people-outline" : "map-outline"}
             title={tab === "people" ? t("search.peopleHint") : t("search.placesHint")}
-            subtitle={t("search.prompt")}
+            subtitle={tab === "people" ? t("search.peoplePrompt") : t("search.placesPrompt")}
           />
         ) : null}
 

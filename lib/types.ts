@@ -77,12 +77,20 @@ export type Moment = {
   media_path: string | null;
   text: string | null;
   bg_color: string | null;
+  text_color?: string | null;
   caption: string | null;
   created_at: string;
   expires_at: string;
   edited_at?: string | null;
 };
 export type MomentView = { moment_id: string; viewer_id: string; viewed_at: string };
+export type MomentComment = {
+  id: string;
+  moment_id: string;
+  user_id: string;
+  text: string;
+  created_at: string;
+};
 
 // ---- Community ----
 export type Post = {

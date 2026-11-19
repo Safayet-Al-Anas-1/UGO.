@@ -3,10 +3,11 @@ import { View, Text, StyleSheet, Alert } from "react-native";
 import { Input } from "@/components/Input";
 import { Button } from "@/components/Button";
 import { isDemoMode, supabase } from "@/lib/supabase";
+import { EMAIL_RE, isUlabEmail, normalizeEmail } from "@/lib/email";
 import { useAuthStore } from "@/stores/authStore";
 import { useOnboardingStore } from "@/stores/onboardingStore";
 import { useT } from "@/i18n";
-import { spacing, typography } from "@/constants/theme";
+import { colors, spacing, typography } from "@/constants/theme";
 
 export function StepEmail() {
   const { email, set, next, back } = useOnboardingStore();
@@ -15,6 +16,7 @@ export function StepEmail() {
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const sessionEmail = session?.user.email ?? "";
 
   useEffect(() => {
@@ -22,10 +24,15 @@ export function StepEmail() {
   }, [sessionEmail, set]);
 
   async function send() {
+    const clean = normalizeEmail(email);
+    if (!EMAIL_RE.test(clean)) return setError(t("auth.invalidEmail"));
+    if (!isUlabEmail(clean)) return setError(t("auth.ulabOnly"));
+    setError("");
     setLoading(true);
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
+    const { error: authError } = await supabase.auth.signInWithOtp({ email: clean });
     setLoading(false);
-    if (error) return Alert.alert(t("common.error"), error.message);
+    if (authError) return setError(authError.message);
+    set({ email: clean });
     setSent(true);
   }
 
@@ -57,9 +64,16 @@ export function StepEmail() {
     <View style={styles.wrap}>
       <Text style={typography.h2}>{t("onboarding.emailTitle")}</Text>
       <Text style={typography.caption}>{isDemoMode ? t("auth.demoHint") : t("auth.useUlab")}</Text>
-      <Input value={email} onChangeText={(v) => set({ email: v })} placeholder={t("auth.email")} keyboardType="email-address" autoCapitalize="none" />
+      <Input
+        value={email}
+        onChangeText={(v) => { set({ email: v }); if (error) setError(""); }}
+        placeholder={t("auth.email")}
+        keyboardType="email-address"
+        autoCapitalize="none"
+      />
+      {error ? <Text style={styles.error}>{error}</Text> : null}
       {!sent ? (
-        <Button title={t("auth.sendOtp")} onPress={send} loading={loading} disabled={!email.includes("@")} />
+        <Button title={t("auth.sendOtp")} onPress={() => void send()} loading={loading} disabled={email.trim().length < 5} />
       ) : (
         <>
           <Text style={typography.caption}>{t("auth.otpSent")}</Text>
@@ -73,4 +87,8 @@ export function StepEmail() {
   );
 }
 
-const styles = StyleSheet.create({ wrap: { flex: 1, gap: spacing.md }, row: { flexDirection: "row", gap: spacing.md } });
+const styles = StyleSheet.create({
+  wrap: { flex: 1, gap: spacing.md },
+  row: { flexDirection: "row", gap: spacing.md },
+  error: { fontSize: 13, fontWeight: "700", color: colors.danger },
+});

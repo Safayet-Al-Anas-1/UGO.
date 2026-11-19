@@ -29,7 +29,8 @@ things:
 | **Ride share** | A student asks for a bike or car ride; another student accepts and picks them up. |
 | **Parcel delivery** | A student asks someone to carry a small parcel across Dhaka. |
 | **Chat** | The two students can message each other (text, photos, voice notes, files) and even start a video-call screen. |
-| **Community** | A feed of posts with likes, comments, replies and shares, plus "Moments" (photos/text that disappear after 24 hours, like Instagram Stories). |
+| **Community** | A feed of posts with likes, comments, replies and shares, plus "Moments" (photos/text/video that disappear after 1–24 hours of your choosing, with
+comments, like Instagram Stories). |
 | **Search** | One search box that finds **people** (by name, email, roll number, phone or address) and **places** (like "Mirpur" or "Dhanmondi"). |
 
 It runs on iPhone, Android and in a web browser, all from the same set of files.
@@ -239,17 +240,17 @@ the main tabs.
 #### Sign-in
 
 **`app/(auth)/login.tsx`** — The login screen.
-*Why:* Accounts must be tied to a real email.
-*How:* You type an email; the app checks its shape, and in live mode asks Google
-DNS whether that domain publishes mail records, so a deleted or nonexistent
-domain gets "that domain can't receive mail — check for a typo" before a code is
-sent. It cannot check whether one particular **mailbox** exists: no app can read
-someone's inbox, and probing mail servers is unreliable and abusive. The proof is
-the 6-digit code that arrives in that inbox. After sending, the app moves to the
-code screen. In **demo mode** there is no real email server, so the screen instead
-offers four one-tap demo students (Ayesha, Rafi, Nusrat, Tanvir). Tapping one
-signs you in instantly. This is also where the "@ulab.edu.bd encouraged, not
-required" rule is visible.
+*Why:* Ugo! is a ULAB campus app, so only university accounts may sign in.
+*How:* You type an email; the app checks its shape and that it ends with
+`@ulab.edu.bd`. Anything else shows "Please use your university email — it must
+end with @ulab.edu.bd." and no code is sent. During onboarding the same rule is
+applied. It cannot check whether one particular **mailbox** exists: no app can
+open Gmail or read someone's inbox, and probing mail servers is unreliable and
+abusive. The proof is the 6-digit code that arrives in that inbox — Supabase Auth
+sends it automatically when you press "Send code". After sending, the app moves to
+the code screen. In **demo mode** there is no real email server, so nothing is
+emailed and the code is always `123456`; the screen also offers four one-tap demo
+students (Ayesha, Rafi, Nusrat, Tanvir), which bypass typing.
 
 **`app/(auth)/otp.tsx`** — The six-digit code screen.
 *Why:* Typing a code proves you own the email.
@@ -350,10 +351,13 @@ optional caption; then publish. The backend stamps it with a 24-hour expiry.
 **`app/search.tsx`** — The global search screen.
 *Why:* Students need to find people and places quickly.
 *How:* Two tabs.
-- **People** — waits until you have typed at least 2 characters, then searches
-  name, email, roll number, phone and address (multi-word search works: "rafi
-  dhanmondi"). Exact roll-number or phone matches float to the top. Tapping a
-  person opens a chat with them.
+- **People** — starts after the first character and searches name, email, roll
+  number, phone and address. Results are ranked by how well they match: names and
+  emails that *start with* what you typed come first, so `N` lists Nusrat before
+  anyone whose name merely contains an "n". Typing a full name or email narrows to
+  that one account, and small typos (`nesrat`, `nasrut`) are tolerated and ranked
+  by closeness. Multi-word search works ("rafi dhanmondi"), and exact roll-number
+  or phone matches float to the top. Tapping a person opens a chat with them.
 - **Places** — searches Google Places when a key is configured, otherwise
   OpenStreetMap plus a built-in Dhaka list. Selecting a place shows it on a small
   map and offers **Use as destination**, which hands the place to the booking
@@ -524,11 +528,21 @@ forward/backward on tap, swipes between people, and supports replying and
 reacting. It records who has seen what, and the owner can open a viewer list.
 A photo can be shown **full picture** (whole image visible, with a blurred,
 darkened copy behind it filling the rest of the screen) or **full screen**
-(edges cropped, like a reel) — a header button toggles the two. Anyone can save
-the photo, and the owner's "…" menu offers **edit** (text or caption) and
-**delete**. Auto-advance freezes while any of those owner sheets are open so a
-tap can't land on the next story. The `MomentViewerHost` export is mounted once
-in `app/_layout.tsx` so any screen can open it.
+(edges cropped, like a reel) — a header button toggles the two. Stories are
+view-only: there is no download/save button. A speech-bubble button opens a
+**comment sheet** for that moment; anyone can comment, and each person can delete
+only their own comment. The owner's "…" menu offers **edit** (text, caption and
+text colour) and **delete**. Auto-advance freezes while any of those sheets are
+open so a tap can't land on the next story. The `MomentViewerHost` export is
+mounted once in `app/_layout.tsx` so any screen can open it.
+
+**`app/create-moment.tsx`** — The moment composer.
+*Why:* People want control over how long a story lives and how it looks.
+*How:* Pick **Text**, **Photo** or **Video**, choose a background, a **text colour**
+(white, navy, yellow, red, sky, green) and a caption. "Keep for" offers 1h / 6h /
+12h / 24h chips plus −/+ steps (clamped to 1–24 hours); the chosen hours are stored
+in `expires_at`, so a 1-hour moment disappears after one hour instead of the old
+fixed 24.
 
 #### Onboarding steps
 
@@ -791,11 +805,15 @@ Nominatim plus the built-in Dhaka list. Results are de-duplicated and cached for
 **`lib/people.ts`** — People search.
 *Why:* Students search by whatever they remember: a name, a roll, a phone, an
 area.
-*How:* Splits the query into words and requires every word to appear somewhere in
-the person's first/middle/last name, email, roll number, phone or address. Exact
-roll-number or phone matches are ranked first. In live mode it calls a database
-function (`search_people`); in demo mode it filters the four demo students
-locally. It refuses queries shorter than 2 characters.
+*How:* Splits the query into words and gives each word a score against the
+person's first/middle/last name, email, roll number, phone and address. The best
+(worst-word) score decides the order: exact name/roll/phone first, then prefixes,
+then fuzzy name/email matches using a bounded Levenshtein distance, then "contains"
+matches. For one- and two-letter queries only prefixes are allowed, so `n` doesn't
+match every Dhanmondi address. If a query exactly equals someone's full name or
+email, the result is narrowed to exactly that account. In live mode it calls a
+database function (`search_people`) and re-ranks the rows; in demo mode it filters
+the seeded students locally.
 
 **`lib/phone.ts`** — Bangladeshi phone number rules.
 *Why:* People type numbers in many formats: `017…`, `+88017…`, `88017…`, with
@@ -804,14 +822,13 @@ spaces or dashes.
 official mobile pattern (`1` + `3–9` + 8 digits), saves numbers as `+880…`, and
 displays them as `+880 1711 002201`.
 
-**`lib/email.ts`** — Email shape and domain check.
-*Why:* A typo in an address means the login code silently goes nowhere.
-*How:* One regular expression rejects malformed addresses, and `checkEmailDomain`
-asks Google's DNS-over-HTTPS service whether the domain publishes MX records
-(falling back to an A record, since some domains accept mail through implicit MX).
-A domain that does not resolve at all is reported as "no-mail" and blocks the
-send; a DNS failure is treated as "unknown" so a flaky network never locks the
-user out. It deliberately does **not** claim to know whether one mailbox exists.
+**`lib/email.ts`** — ULAB email rule.
+*Why:* Ugo! is for ULAB students, so sign-in must use a university address.
+*How:* One regular expression rejects malformed addresses, `normalizeEmail` trims
+and lowercases, and `isUlabEmail` accepts only addresses ending in
+`@ulab.edu.bd` (so `@ulab.edu`, `notulab.edu.bd` and lookalike domains fail). It
+deliberately does **not** claim to know whether one mailbox exists; the emailed
+code is the proof of ownership.
 
 **`lib/saveMedia.ts`** — Save a photo the app already holds.
 *Why:* "Save photo" must work in the browser build and on phones.
@@ -839,9 +856,10 @@ Retry instead of silently dumping the user into a broken app.
 **`config/app.config.ts`** — Product timings and limits.
 *Why:* These numbers are business decisions, not code. They should be easy to
 find and change.
-*How:* Request expiry (10 minutes), Moment lifetime (24 hours), story timing
-(5 s photo, 15 s video max), notification categories, GPS publish interval
-(2.5 s), marker animation interval, image max size (1280 px) and quality (0.7).
+*How:* Request expiry (10 minutes), Moment maximum lifetime (24 hours; each
+moment can be set to 1–24), story timing (5 s photo, 15 s video max),
+notification categories, GPS publish interval (2.5 s), marker animation interval,
+image max size (1280 px) and quality (0.7).
 
 **`config/pricing.config.ts`** — The fare recipe numbers.
 *Why:* Fares change; the formula should not.
@@ -991,14 +1009,22 @@ discount and full-car pricing are correct.
 and back correctly at every zoom level, that tiles are chosen correctly, and that
 the provider URLs are well-formed. This is what stops the map from drifting.
 
-**`__tests__/search.test.ts`** — 7 checks that people search matches name, roll,
-phone, email and address, that exact matches rank first, that phone formats are
-normalised, and that Google/OpenStreetMap responses are parsed correctly.
+**`__tests__/search.test.ts`** — 10 checks that people search matches name, roll,
+phone, email and address, that one-letter queries only match prefixes, that typo
+queries (`nesrat`, `nasrut`) find `Nusrat`, that exact full-name/email queries
+narrow to one account, that phone formats are normalised, and that
+Google/OpenStreetMap responses are parsed correctly.
 
-**`__tests__/acceptance.test.ts`** — 23 checks of the whole ride lifecycle in demo
-mode: create → first accept wins → second accept is refused → notification and
-chat created → expiry → parcel rules. This is the "does the app still make sense"
-test.
+**`__tests__/email.test.ts`** — 5 checks that malformed addresses, Gmail addresses
+and lookalike domains are rejected while `@ulab.edu.bd` addresses are accepted
+case-insensitively.
+
+**`__tests__/acceptance.test.ts`** — 27 checks of the whole ride lifecycle in demo
+mode plus Moments: create → first accept wins → second accept is refused →
+notification and chat created → expiry → parcel rules; custom 1–24h Moment
+lifetimes (with clamping), comment threading and author-only deletion, comment
+cleanup on expiry/delete, and caption/text-colour edits. This is the "does the app
+still make sense" test.
 
 **`__tests__/.gitignore`, `__tests__/.env.example`** — Small local conveniences
 left from the test setup. Safe.
@@ -1020,7 +1046,8 @@ This is the single most important thing to understand before updating anything.
 - Triggered when `.env` has no Supabase URL/key.
 - **Everything** — accounts, rides, chats, posts, Moments, likes — is stored in
   the browser or phone's local storage.
-- Any email plus code `123456` works, or use the four one-tap demo students.
+- Any **`@ulab.edu.bd`** email plus code `123456` works (nothing is emailed), or
+  use the four one-tap demo students.
 - Demo data never leaves the device. Two different phones do **not** see each
   other's data.
 - Perfect for: demos, UI work, testing on a plane, showing investors.
@@ -1056,9 +1083,9 @@ This is the single most important thing to understand before updating anything.
 
 ### "I sign in for the first time"
 
-1. `login.tsx` checks the address shape, and in live mode asks DNS whether the
-   domain publishes mail records; then it asks Supabase to send a code (demo: any
-   email works, code `123456`).
+1. `login.tsx` checks the address shape and that it ends with `@ulab.edu.bd`,
+   then asks Supabase to send the code automatically (demo: nothing is emailed,
+   code `123456`). A non-ULAB address stops here with a clear message.
 2. `otp.tsx` verifies the code and stores a session.
 3. `_layout.tsx` hears "signed in", loads the profile, finds none, and redirects
    to onboarding.
@@ -1168,8 +1195,8 @@ the device. Do not advertise calling until a real service (WebRTC, LiveKit,
 Agora…) is connected.
 
 **5. Demo mode is not secure and must never hold real data.**
-There is no password check (any email + `123456`), and everything is stored in
-plain device storage. If a demo build is left online, anyone can sign in as a demo
+There is no password check (any `@ulab.edu.bd` email + `123456`), and everything
+is stored in plain device storage. If a demo build is left online, anyone can sign in as a demo
 student. Keep demo builds off the public internet, or clearly label them.
 
 **6. The database may not match the code yet.**
