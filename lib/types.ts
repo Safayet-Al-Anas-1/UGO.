@@ -15,6 +15,10 @@ export type Profile = {
   rating: number;
   is_provider: boolean;
   created_at: string;
+  is_admin?: boolean;
+  suspended?: boolean;
+  suspended_reason?: string | null;
+  suspended_at?: string | null;
 };
 
 export type Verification = {
@@ -59,6 +63,7 @@ export type RideRequest = {
   distance_km: number;
   duration_min: number;
   fare: number;
+  seats?: number;
   parcel: ParcelDetails | null;
   acceptor_id: string | null;
   acceptor_location: LatLng | null;
@@ -112,6 +117,32 @@ export type PostComment = {
   text: string;
   parent_id?: string | null;
   created_at: string;
+};
+
+// ---- Platform charges / admin ----
+export type PlatformCharge = {
+  id: string;
+  user_id: string;
+  request_id: string;
+  amount: number;
+  paid: boolean;
+  created_at: string;
+  paid_at: string | null;
+};
+
+export type PlatformSummary = {
+  due: number;
+  unpaidCount: number;
+  suspended: boolean;
+};
+
+export type AdminUserSummary = {
+  profile: Profile;
+  ridesTaken: number;
+  ridesGiven: number;
+  earnings: number;
+  chargesDue: number;
+  unpaidCount: number;
 };
 
 // ---- Notifications ----
@@ -172,6 +203,10 @@ type ProfileInsert = {
   rating?: number;
   is_provider?: boolean;
   created_at?: string;
+  is_admin?: boolean;
+  suspended?: boolean;
+  suspended_reason?: string | null;
+  suspended_at?: string | null;
 };
 
 type VerificationInsert = {

@@ -9,7 +9,7 @@ import { Button } from "@/components/Button";
 import { Logo } from "@/components/Logo";
 import { Avatar } from "@/components/Avatar";
 import { isDemoMode, supabase } from "@/lib/supabase";
-import { DEMO_MEMBERS } from "@/lib/demoBackend";
+import { DEMO_MEMBERS, DEMO_ADMIN } from "@/lib/demoBackend";
 import { DEMO_OTP } from "@/lib/demoClient";
 import { backend } from "@/lib/backend";
 import { EMAIL_RE, isUlabEmail, normalizeEmail } from "@/lib/email";
@@ -98,6 +98,20 @@ export default function Login() {
                 </Pressable>
               ))}
             </View>
+            <Pressable
+              style={styles.adminCard}
+              onPress={() => void quickLogin(DEMO_ADMIN.email)}
+              disabled={!!quickBusy}
+              accessibilityRole="button"
+              accessibilityLabel={t("auth.adminLogin")}
+            >
+              <View style={styles.adminIcon}><Ionicons name="shield-checkmark" size={18} color={colors.white} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.demoName}>{t("auth.adminLogin")}</Text>
+                <Text style={styles.demoRole}>{t("admin.demoHint")}</Text>
+              </View>
+              <Text style={styles.adminChevron}>{quickBusy === DEMO_ADMIN.email ? "…" : "→"}</Text>
+            </Pressable>
             <Text style={styles.demoHint}>Tip: log in as different members to test ride accept, notifications and chat.</Text>
           </View>
         ) : null}
@@ -123,4 +137,7 @@ const styles = StyleSheet.create({
   demoName: { fontSize: 14, fontWeight: "800", color: colors.text },
   demoRole: { fontSize: 11, color: colors.textMuted },
   demoHint: { fontSize: 12, color: colors.textMuted, textAlign: "center", lineHeight: 17 },
+  adminCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md },
+  adminIcon: { width: 36, height: 36, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  adminChevron: { fontSize: 20, fontWeight: "800", color: colors.primary },
 });

@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { demoBackend, DEMO_MEMBERS, type CreateRequestInput } from "@/lib/demoBackend";
 import { APP_CONFIG } from "@/config/app.config";
-import { carSeatFare } from "@/config/pricing";
+import { carFare, parcelFare } from "@/config/pricing";
 import { estimateRoute } from "@/lib/dhaka";
 import type { ServiceType } from "@/lib/types";
 
@@ -34,9 +34,10 @@ afterEach(() => {
 });
 
 describe("seeding", () => {
-  it("seeds four members, three open requests, moments and posts", async () => {
+  it("seeds four members plus the operator account, three open requests, moments and posts", async () => {
     const profiles = await demoBackend.listProfiles();
-    expect(profiles).toHaveLength(4);
+    expect(profiles.filter((p) => !p.is_admin)).toHaveLength(4);
+    expect(profiles.some((p) => p.is_admin)).toBe(true);
     const requests = await demoBackend.listRequests();
     expect(requests.filter((r) => r.status === "open")).toHaveLength(3);
     expect(requests.map((r) => r.service).sort()).toEqual(["bike", "car", "parcel"]);
@@ -176,16 +177,24 @@ describe("request expiry", () => {
   });
 });
 
-describe("fares follow config (base + per-km + per-min, BDT)", () => {
+describe("fares follow config (per-km and per-seat, BDT)", () => {
   it("computes car, bike and parcel fares from the route", async () => {
     const car = await demoBackend.createRequest(A, rideInput("car"));
     const bike = await demoBackend.createRequest(A, rideInput("bike"));
     const parcel = await demoBackend.createRequest(A, rideInput("parcel"));
-    const { distanceKm, durationMin } = estimateRoute(rideInput().pickup, rideInput().destination);
-    expect(car.fare).toBe(carSeatFare(distanceKm, durationMin));
+    const { distanceKm } = estimateRoute(rideInput().pickup, rideInput().destination);
+    expect(car.fare).toBe(carFare(distanceKm, 1));
+    expect(car.seats).toBe(1);
     expect(bike.fare).toBeLessThan(car.fare);
-    expect(parcel.fare).toBe(Math.round(car.fare * 0.6));
+    expect(parcel.fare).toBe(parcelFare(distanceKm));
     expect(car.distance_km).toBeCloseTo(distanceKm, 5);
+  });
+
+  it("bills all four seats for a full car", async () => {
+    const full = await demoBackend.createRequest(A, { ...rideInput("car"), seats: 4 });
+    const { distanceKm } = estimateRoute(rideInput().pickup, rideInput().destination);
+    expect(full.seats).toBe(4);
+    expect(full.fare).toBe(carFare(distanceKm, 4));
   });
 });
 

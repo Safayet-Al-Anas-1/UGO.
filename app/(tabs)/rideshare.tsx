@@ -14,6 +14,7 @@ import { DHAKA_CENTER } from "@/lib/dhaka";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, openRequests, profileById } from "@/stores/dataStore";
+import { toast } from "@/stores/toastStore";
 
 const ACTIVE = ["open", "taken", "on_the_way", "picked_up"];
 
@@ -32,6 +33,7 @@ export default function RideShare() {
 
   const open = openRequests(requests);
   const active = requests.find((r) => ACTIVE.includes(r.status) && (r.requester_id === actorId || r.acceptor_id === actorId));
+  const me = profileById(profiles, actorId);
 
   const members = useMemo<MemberMarker[]>(() => {
     return profiles
@@ -55,6 +57,12 @@ export default function RideShare() {
       </View>
 
       <View style={{ flex: 1 }}>
+        {me?.suspended ? (
+          <View style={styles.blockedBanner}>
+            <Ionicons name="ban" size={16} color={colors.danger} />
+            <Text style={styles.blockedText}>{t("ride.accountSuspended")}</Text>
+          </View>
+        ) : null}
         <DhakaMap
           height={mapHeight}
           rounded={false}
@@ -82,13 +90,16 @@ export default function RideShare() {
         ) : null}
 
         <Pressable
-          style={[styles.fab, { bottom: panelOpen ? 280 : 72 }]}
-          onPress={() => { setBookService("car"); setBooking(true); }}
+          style={[styles.fab, { bottom: panelOpen ? 280 : 72 }, me?.suspended && { backgroundColor: colors.borderStrong }]}
+          onPress={() => {
+            if (me?.suspended) { toast(t("ride.accountSuspended"), "danger"); return; }
+            setBookService("car"); setBooking(true);
+          }}
           accessibilityRole="button"
           accessibilityLabel={t("ride.requestRide")}
         >
-          <Ionicons name="add" size={24} color={colors.navy} />
-          <Text style={styles.fabText}>{t("ride.requestRide")}</Text>
+          <Ionicons name="add" size={24} color={me?.suspended ? colors.textMuted : colors.navy} />
+          <Text style={[styles.fabText, me?.suspended && { color: colors.textMuted }]}>{t("ride.requestRide")}</Text>
         </Pressable>
 
         <View style={[styles.panel, !panelOpen && styles.panelCollapsed]}>
@@ -123,6 +134,8 @@ const styles = StyleSheet.create({
   nearby: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.successSoft, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.full },
   nearbyDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.success },
   nearbyText: { fontSize: 12, fontWeight: "700", color: colors.success },
+  blockedBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.dangerSoft, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  blockedText: { flex: 1, fontSize: 12, fontWeight: "600", color: colors.danger, lineHeight: 17 },
   activeBanner: { position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.white, borderRadius: radius.lg, padding: spacing.md, ...shadow.float },
   activeTitle: { fontSize: 14, fontWeight: "800", color: colors.text },
   activeSub: { fontSize: 12, color: colors.textMuted },

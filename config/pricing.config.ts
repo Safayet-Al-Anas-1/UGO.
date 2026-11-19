@@ -1,15 +1,23 @@
 export interface PricingConfig {
-  car: { baseFare: number; perKm: number; perMin: number; minFare: number };
-  bikeDiscountFactor: number;
+  bikePerKm: number;
+  carPerKmPerSeat: number;
   fullCarSeats: number;
-  commissionRate: number;
+  parcelFactor: number;
   roundTo: number;
+  platformFee: {
+    under50: number;
+    under100: number;
+    from100: number;
+  };
+  reminderAfterUnpaidRides: number;
 }
 
 export const PRICING: PricingConfig = {
-  car: { baseFare: 50, perKm: 25, perMin: 2, minFare: 60 },
-  bikeDiscountFactor: 0.85,
+  bikePerKm: 19,
+  carPerKmPerSeat: 20,
   fullCarSeats: 4,
-  commissionRate: 0,
+  parcelFactor: 0.6,
   roundTo: 5,
+  platformFee: { under50: 2, under100: 4, from100: 5 },
+  reminderAfterUnpaidRides: 10,
 };

@@ -40,6 +40,8 @@ export function RequestCard({ request }: { request: RideRequest }) {
         toast(t("ride.alreadyTaken"), "danger");
       } else if (res.reason === "expired") {
         toast(t("ride.expired"), "info");
+      } else if (res.reason === "suspended") {
+        toast(t("ride.accountSuspended"), "danger");
       } else if (res.reason === "own") {
         toast(t("ride.cantAcceptOwn"), "info");
       }
@@ -87,6 +89,7 @@ export function RequestCard({ request }: { request: RideRequest }) {
         <View style={styles.stat}><Ionicons name="navigate-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{request.distance_km} km</Text></View>
         <View style={styles.stat}><Ionicons name="time-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{request.duration_min} min</Text></View>
         {request.parcel ? <View style={styles.stat}><Ionicons name="person-outline" size={14} color={colors.textMuted} /><Text style={styles.statText} numberOfLines={1}>{request.parcel.receiver_name}</Text></View> : null}
+        {request.service === "car" ? <View style={styles.stat}><Ionicons name="people-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{t("ride.seatCount", { count: request.seats ?? 1 })}</Text></View> : null}
       </View>
 
       <View style={styles.footer}>

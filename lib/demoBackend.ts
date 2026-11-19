@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { APP_CONFIG } from "@/config/app.config";
-import { carSeatFare, bikeSeatFare } from "@/config/pricing";
+import { bikeFare, carFare, parcelFare, platformChargeFor, clampSeats, PRICING } from "@/config/pricing";
 import { estimateRoute, routePath, type LatLng } from "./dhaka";
 import type {
+  AdminUserSummary,
   AppNotification,
   Block,
   CommentLike,
@@ -15,6 +16,8 @@ import type {
   MomentView,
   NotificationCategory,
   ParcelDetails,
+  PlatformCharge,
+  PlatformSummary,
   Post,
   PostComment,
   PostLike,
@@ -83,6 +86,7 @@ export type DemoMember = {
   vehicle: string;
   hue: number;
   home: LatLng;
+  is_admin?: boolean;
 };
 
 export const DEMO_MEMBERS: DemoMember[] = [
@@ -91,6 +95,23 @@ export const DEMO_MEMBERS: DemoMember[] = [
   { email: "nusrat@ulab.demo", id: "demo-nusrat@ulab.demo", first_name: "Nusrat", last_name: "Jahan", university_id: "211014203", phone: "+8801711002203", address: "Mirpur 10, Dhaka", rating: 4.7, vehicle: "Toyota Aqua · White", hue: 320, home: { lat: 23.8069, lng: 90.3687 } },
   { email: "tanvir@ulab.demo", id: "demo-tanvir@ulab.demo", first_name: "Tanvir", last_name: "Ahmed", university_id: "211014204", phone: "+8801711002204", address: "Mohakhali, Dhaka", rating: 4.6, vehicle: "Suzuki Gixxer · Black", hue: 150, home: { lat: 23.7925, lng: 90.4078 } },
 ];
+
+// Operator account. It is not part of DEMO_MEMBERS so it never shows up in peer search,
+// ride-share suggestions or notification fan-out.
+export const DEMO_ADMIN: DemoMember = {
+  email: "admin@ulab.demo",
+  id: "demo-admin@ulab.demo",
+  first_name: "Ugo",
+  last_name: "Admin",
+  university_id: "000000000",
+  phone: "+8801700000000",
+  address: "ULAB Permanent Campus",
+  rating: 5,
+  vehicle: "—",
+  hue: 197,
+  home: { lat: 23.8377, lng: 90.4492 },
+  is_admin: true,
+};
 
 function memberProfile(m: DemoMember): Profile {
   return {
@@ -105,6 +126,7 @@ function memberProfile(m: DemoMember): Profile {
     avatar_path: null,
     rating: m.rating,
     is_provider: true,
+    is_admin: m.is_admin ?? false,
     created_at: now(),
   };
 }
@@ -145,6 +167,7 @@ function fanOut(
   const notifications = (t.notifications ??= []);
   for (const p of profiles) {
     if (p.id === actorId) continue; // never notify the actor
+    if (p.is_admin) continue; // the operator account does not get member alerts
     if (pairBlocked(t, actorId, p.id)) continue;
     const s = settingsFor(t, p.id);
     if (s.muted[category]) continue;
@@ -172,10 +195,10 @@ function sweepExpired(t: Tables) {
   }
 }
 
-function fareFor(service: ServiceType, distanceKm: number, durationMin: number): number {
-  if (service === "bike") return bikeSeatFare(distanceKm, durationMin);
-  if (service === "parcel") return Math.round(carSeatFare(distanceKm, durationMin) * 0.6);
-  return carSeatFare(distanceKm, durationMin);
+function fareFor(service: ServiceType, distanceKm: number, seats = 1): number {
+  if (service === "bike") return bikeFare(distanceKm);
+  if (service === "parcel") return parcelFare(distanceKm);
+  return carFare(distanceKm, seats);
 }
 
 export type CreateRequestInput = {
@@ -185,6 +208,7 @@ export type CreateRequestInput = {
   destination: LatLng;
   destination_label: string;
   parcel?: ParcelDetails | null;
+  seats?: number;
 };
 
 class DemoBackend {
@@ -199,6 +223,7 @@ class DemoBackend {
     const flagged = await AsyncStorage.getItem(SEED_FLAG);
     if (flagged) {
       await backfillDemoContacts();
+      await this.ensureAdminProfile();
       return;
     }
     await withDb((t) => {
@@ -220,7 +245,8 @@ class DemoBackend {
           destination_label: dl,
           distance_km: distanceKm,
           duration_min: durationMin,
-          fare: fareFor(service, distanceKm, durationMin),
+          fare: fareFor(service, distanceKm, 1),
+          ...(service === "car" ? { seats: 1 } : {}),
           parcel,
           acceptor_id: null,
           acceptor_location: null,
@@ -289,6 +315,21 @@ class DemoBackend {
       }
     }, "all");
     await AsyncStorage.setItem(SEED_FLAG, "1");
+    await this.ensureAdminProfile();
+  }
+
+  // Runs on every boot, outside the v2 seed flag, so existing installs gain the operator
+  // account without losing their own data.
+  private async ensureAdminProfile(): Promise<void> {
+    const snapshot = await readTables();
+    const existing = arr<Profile>(snapshot, "profiles").find((p) => p.id === DEMO_ADMIN.id);
+    if (existing?.is_admin) return;
+    await withDb((t) => {
+      const profiles = (t.profiles ??= []);
+      const row = profiles.find((p) => (p as Profile).id === DEMO_ADMIN.id) as Profile | undefined;
+      if (row) row.is_admin = true;
+      else profiles.push(memberProfile(DEMO_ADMIN) as unknown as Row);
+    }, "profiles");
   }
 
   // ---- Profiles ----
@@ -315,7 +356,10 @@ class DemoBackend {
 
   async createRequest(actorId: string, input: CreateRequestInput): Promise<RideRequest> {
     return withDb((t) => {
+      const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
+      if (actor?.suspended) throw new Error("suspended");
       const { distanceKm, durationMin } = estimateRoute(input.pickup, input.destination);
+      const seats = input.service === "car" ? clampSeats(input.seats ?? 1) : null;
       const req: RideRequest = {
         id: uid("req"),
         requester_id: actorId,
@@ -327,7 +371,8 @@ class DemoBackend {
         destination_label: input.destination_label,
         distance_km: distanceKm,
         duration_min: durationMin,
-        fare: fareFor(input.service, distanceKm, durationMin),
+        fare: fareFor(input.service, distanceKm, seats ?? 1),
+        ...(seats ? { seats } : {}),
         parcel: input.parcel ?? null,
         acceptor_id: null,
         acceptor_location: null,
@@ -337,10 +382,9 @@ class DemoBackend {
         completed_at: null,
       };
       (t.requests ??= []).push(req as unknown as Row);
-      const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const name = actor ? `${actor.first_name} ${actor.last_name}`.trim() : "A member";
       const cat: NotificationCategory = input.service === "parcel" ? "parcel" : "ride";
-      const label = input.service === "parcel" ? "a parcel delivery" : `a ${input.service} ride`;
+      const label = input.service === "parcel" ? "a parcel delivery" : seats && seats > 1 ? `a car ride for ${seats} seats` : `a ${input.service} ride`;
       fanOut(t, actorId, cat, () => ({
         actor_id: actorId,
         category: cat,
@@ -358,6 +402,8 @@ class DemoBackend {
       sweepExpired(t);
       const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
       if (!req) return { ok: false, reason: "missing" };
+      const actorProfile = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
+      if (actorProfile?.suspended) return { ok: false, reason: "suspended" };
       if (req.requester_id === actorId) return { ok: false, reason: "own" };
       if (req.status === "expired") return { ok: false, reason: "expired" };
       if (req.status !== "open") return { ok: false, reason: "taken", request: req };
@@ -421,15 +467,39 @@ class DemoBackend {
     return withDb((t) => {
       const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
       if (!req || req.acceptor_id !== actorId) return { ok: false };
+      const alreadyCompleted = req.status === "completed";
       req.status = status;
+      let addedCharge: number | null = null;
+      let unpaidCount = 0;
       if (status === "completed") {
         req.completed_at = now();
         this.stopTripSimulation(req.id);
+        // Ugo bills the passenger once per finished bike/car ride. Parcels are exempt.
+        if (!alreadyCompleted && req.service !== "parcel") {
+          const charges = arr<PlatformCharge>(t, "platform_charges");
+          if (!charges.some((c) => c.request_id === req.id)) {
+            addedCharge = platformChargeFor(req.fare);
+            (t.platform_charges ??= []).push({
+              id: uid("chg"), user_id: req.requester_id, request_id: req.id, amount: addedCharge,
+              paid: false, created_at: now(), paid_at: null,
+            } as unknown as Row);
+          }
+          unpaidCount = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).length;
+        }
       }
       const acceptor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const name = acceptor ? acceptor.first_name : "Your driver";
-      const msg = status === "on_the_way" ? `${name} is on the way` : status === "picked_up" ? `${name} picked up your ${req.service === "parcel" ? "parcel" : "ride"}` : `Trip completed — thanks for riding with Ugo!`;
+      let msg = status === "on_the_way" ? `${name} is on the way` : status === "picked_up" ? `${name} picked up your ${req.service === "parcel" ? "parcel" : "ride"}` : `Trip completed — thanks for riding with Ugo!`;
+      if (addedCharge !== null) msg += ` A ${addedCharge} TK platform charge was added to your account.`;
       (t.notifications ??= []).push({ id: uid("ntf"), user_id: req.requester_id, actor_id: actorId, category: "request_taken", text: msg, target_type: "request", target_id: req.id, read: false, created_at: now() } as Row);
+      if (addedCharge !== null && unpaidCount >= PRICING.reminderAfterUnpaidRides && unpaidCount % PRICING.reminderAfterUnpaidRides === 0) {
+        const due = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).reduce((sum, c) => sum + c.amount, 0);
+        (t.notifications ??= []).push({
+          id: uid("ntf"), user_id: req.requester_id, actor_id: req.requester_id, category: "system",
+          text: `You have ${unpaidCount} unpaid Ugo charges (${due} TK). Please pay them to keep booking rides.`,
+          target_type: "request", target_id: req.id, read: false, created_at: now(),
+        } as Row);
+      }
       return { ok: true };
     }, "requests");
   }
@@ -704,6 +774,102 @@ class DemoBackend {
     await withDb((t) => {
       for (const n of arr<AppNotification>(t, "notifications")) if (n.user_id === userId) n.read = true;
     }, "notifications");
+  }
+
+  // ---- Platform charges & admin ----
+  private isAdmin(t: Tables, userId: string): boolean {
+    return !!arr<Profile>(t, "profiles").find((p) => p.id === userId)?.is_admin;
+  }
+
+  async getPlatformSummary(userId: string): Promise<PlatformSummary> {
+    const t = await readTables();
+    const profile = arr<Profile>(t, "profiles").find((p) => p.id === userId);
+    const unpaid = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === userId && !c.paid);
+    return { due: unpaid.reduce((sum, c) => sum + c.amount, 0), unpaidCount: unpaid.length, suspended: !!profile?.suspended };
+  }
+
+  async listMyCharges(userId: string): Promise<PlatformCharge[]> {
+    const t = await readTables();
+    return arr<PlatformCharge>(t, "platform_charges")
+      .filter((c) => c.user_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  async listAdminSummaries(adminId: string): Promise<AdminUserSummary[]> {
+    const t = await readTables();
+    if (!this.isAdmin(t, adminId)) return [];
+    const requests = arr<RideRequest>(t, "requests");
+    const charges = arr<PlatformCharge>(t, "platform_charges");
+    return arr<Profile>(t, "profiles")
+      .filter((p) => !p.is_admin)
+      .map((profile) => {
+        const taken = requests.filter((r) => r.requester_id === profile.id && r.status === "completed");
+        const given = requests.filter((r) => r.acceptor_id === profile.id && r.status === "completed");
+        const unpaid = charges.filter((c) => c.user_id === profile.id && !c.paid);
+        return {
+          profile,
+          ridesTaken: taken.length,
+          ridesGiven: given.length,
+          earnings: given.reduce((sum, r) => sum + r.fare, 0),
+          chargesDue: unpaid.reduce((sum, c) => sum + c.amount, 0),
+          unpaidCount: unpaid.length,
+        };
+      })
+      .sort((a, b) => Number(b.profile.suspended) - Number(a.profile.suspended) || b.unpaidCount - a.unpaidCount || a.profile.first_name.localeCompare(b.profile.first_name));
+  }
+
+  async markChargesPaid(adminId: string, userId: string): Promise<boolean> {
+    const snapshot = await readTables();
+    if (!this.isAdmin(snapshot, adminId)) return false;
+    const hasUnpaid = arr<PlatformCharge>(snapshot, "platform_charges").some((c) => c.user_id === userId && !c.paid);
+    if (!hasUnpaid) return false;
+    await withDb((t) => {
+      for (const c of arr<PlatformCharge>(t, "platform_charges")) {
+        if (c.user_id === userId && !c.paid) {
+          c.paid = true;
+          c.paid_at = now();
+        }
+      }
+    }, "charges");
+    return true;
+  }
+
+  async setUserSuspended(adminId: string, userId: string, suspended: boolean, reason?: string | null): Promise<boolean> {
+    const snapshot = await readTables();
+    if (!this.isAdmin(snapshot, adminId)) return false;
+    const target = arr<Profile>(snapshot, "profiles").find((p) => p.id === userId);
+    if (!target || target.is_admin) return false;
+    const note = reason?.trim() || "Unpaid Ugo platform charges";
+    await withDb((t) => {
+      const p = arr<Profile>(t, "profiles").find((x) => x.id === userId);
+      if (!p) return;
+      p.suspended = suspended;
+      p.suspended_at = suspended ? now() : null;
+      p.suspended_reason = suspended ? note : null;
+      const convId = this.ensureConversation(t, null, adminId, userId);
+      const text = suspended ? `Your Ugo account is temporarily blocked: ${note}. Clear your dues with the admin to get it back.` : "Good news — your Ugo account is active again.";
+      (t.messages ??= []).push({ id: uid("msg"), conversation_id: convId, sender_id: adminId, text, image_path: null, created_at: now(), read_by: [adminId] } as Row);
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id: userId, actor_id: adminId, category: "system", text,
+        target_type: "chat", target_id: convId, read: false, created_at: now(),
+      } as Row);
+    }, "profiles");
+    return true;
+  }
+
+  async adminMessage(adminId: string, userId: string, text: string): Promise<string | null> {
+    const snapshot = await readTables();
+    if (!this.isAdmin(snapshot, adminId)) return null;
+    if (!text.trim()) return null;
+    return withDb((t) => {
+      const convId = this.ensureConversation(t, null, adminId, userId);
+      (t.messages ??= []).push({ id: uid("msg"), conversation_id: convId, sender_id: adminId, text: text.trim(), image_path: null, created_at: now(), read_by: [adminId] } as Row);
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id: userId, actor_id: adminId, category: "system", text: `Ugo admin: ${text.trim()}`,
+        target_type: "chat", target_id: convId, read: false, created_at: now(),
+      } as Row);
+      return convId;
+    }, "chats");
   }
 
   // ---- Chat ----

@@ -33,14 +33,14 @@ git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-
 
 - [ ] `npm run typecheck` passes.
 - [ ] `npm run lint` passes.
-- [ ] `npm test` passes (83 checks: pricing 6, tiles 15, search 10, acceptance 27,
-  blocking 5, recommendations 15, email 5).
+- [ ] `npm test` passes (96 checks across 8 suites: pricing, platform charges &
+  admin, tiles, search, acceptance, blocking, recommendations, email).
 - [ ] `npm run export:web` succeeds.
 - [ ] I clicked through the golden paths in a browser: ULAB-only login (non-ULAB
-  address rejected) → request → accept → chat → search (one-letter prefix and a
-  typo) → post → open comments sheet → open photo viewer → create a 1h moment
-  with a custom text colour → add/delete a moment comment → block and unblock a
-  contact → switch For you / Latest.
+  address rejected) → request → accept → chat → complete a ride and see the charge
+  line → search (one-letter prefix and a typo) → post → open comments sheet → open
+  photo viewer → create a 1h moment with a custom text colour → add/delete a
+  moment comment → block and unblock a contact → switch For you / Latest.
 
 ### App identity & assets
 
@@ -172,6 +172,24 @@ Use two real accounts (not demo) on two devices:
 - [ ] Clearing app data resets the interest profile; the block list persists on the
   server (only the user can remove a block).
 
+### C8. Platform charges, suspension and the admin console
+
+- [ ] ⚠️ Understood: in this build `is_admin`, `suspended` and the
+  `platform_charges` ledger are **demo-backend data in local storage**. Anyone who
+  can edit local storage can fake admin access or a payment.
+- [ ] Before real money: the completion charge is written by the database (one row
+  per request), and mark-paid / suspend / unblock / message are security-definer
+  functions that check the caller's admin role — never a client-only flag.
+- [ ] A non-admin who calls `listAdminSummaries`, `setUserSuspended`,
+  `markChargesPaid` or `adminMessage` is refused by the backend, not just hidden in
+  the UI (demo tests cover this; re-check on staging).
+- [ ] Admin accounts are excluded from ride/post/Moment fan-out.
+- [ ] A suspended account cannot create or accept a ride; unblock restores it.
+- [ ] The 10-unpaid-ride reminder appears in the booking sheet, and charges clear
+  only through an explicit mark-paid.
+- [ ] Rider, driver and admin dashboards agree: rides taken/given, earnings and
+  dues match the completed requests and the charge ledger.
+
 ---
 
 ## D. Demo-mode safety
@@ -182,7 +200,10 @@ Use two real accounts (not demo) on two devices:
 - [ ] Demo data is treated as disposable: clearing browser data deletes it.
 - [ ] No real student data is ever entered into a demo build.
 - [ ] Screenshots and demos use the four seeded students only (Ayesha, Rafi,
-  Nusrat, Tanvir).
+  Nusrat, Tanvir), never the demo admin account.
+- [ ] The demo admin (`admin@ulab.demo`, one-tap button) is understood to be
+  **not a real permission system**; `is_admin` and suspension are local storage in
+  this build.
 
 ---
 
@@ -222,6 +243,8 @@ Use two real accounts (not demo) on two devices:
 | 8 | `assets/icon.png`, `assets/ulab-logo.jpg` are 1×1 | Store rejection / broken visuals | Replace or delete |
 | 9 | `config/constants.ts` unused duplicate | Confusing future edits | Delete |
 | 10 | ULAB campus coordinates are a TODO | Wrong pickup point | Confirm and update |
+| 11 | Platform charges, suspension and admin powers are demo/client-side | Faked admin or payment | Server RPCs + RLS before real money |
+| 12 | `platform_charges` is not in the Supabase migrations | Live charges would not persist | Add the table + triggers/functions |
 
 ---
 

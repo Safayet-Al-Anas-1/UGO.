@@ -12,7 +12,9 @@ import { useT } from "@/i18n";
 import { backend, isDemoMode } from "@/lib/backend";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { displayName } from "@/lib/types";
+import type { PlatformSummary } from "@/lib/types";
 import { estimateRoute, formatBdt } from "@/lib/dhaka";
+import { platformChargeFor, PRICING } from "@/config/pricing";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { toast } from "@/stores/toastStore";
@@ -48,6 +50,14 @@ export default function RequestDetail() {
   const profiles = useDataStore((s) => s.profiles);
   const ready = useDataStore((s) => s.ready);
   const [busy, setBusy] = useState(false);
+  const [platform, setPlatform] = useState<PlatformSummary | null>(null);
+
+  useEffect(() => {
+    if (!actorId) return;
+    let cancelled = false;
+    void backend.getPlatformSummary(actorId).then((s) => { if (!cancelled) setPlatform(s); });
+    return () => { cancelled = true; };
+  }, [actorId, id, requests]);
 
   const found = requests.find((r) => r.id === id);
   if (!found) {
@@ -129,9 +139,34 @@ export default function RequestDetail() {
           <View style={styles.summaryStats}>
             <View style={styles.sumStat}><Text style={styles.sumValue}>{request.distance_km} km</Text><Text style={styles.sumLabel}>{t("ride.distance")}</Text></View>
             <View style={styles.sumStat}><Text style={styles.sumValue}>{request.duration_min} min</Text><Text style={styles.sumLabel}>{t("ride.eta")}</Text></View>
+            {request.service === "car" ? (
+              <View style={styles.sumStat}><Text style={styles.sumValue}>{request.seats ?? 1}</Text><Text style={styles.sumLabel}>{t("ride.seats")}</Text></View>
+            ) : null}
             <View style={styles.sumStat}><Text style={[styles.sumValue, { color: colors.primary }]}>{formatBdt(request.fare)}</Text><Text style={styles.sumLabel}>{t("ride.fare")}</Text></View>
           </View>
+          {isRequester && request.service !== "parcel" ? (
+            <View style={styles.chargeRow}>
+              <Ionicons name="receipt-outline" size={15} color={colors.textMuted} />
+              <Text style={styles.chargeText}>
+                {request.status === "completed"
+                  ? t("ride.chargeAdded", { amount: platformChargeFor(request.fare) })
+                  : t("ride.chargePending", { amount: platformChargeFor(request.fare) })}
+              </Text>
+            </View>
+          ) : null}
         </Card>
+
+        {isRequester && platform?.suspended ? (
+          <View style={[styles.notice, { backgroundColor: colors.dangerSoft }]}>
+            <Ionicons name="ban-outline" size={18} color={colors.danger} />
+            <Text style={[styles.noticeText, { color: colors.danger }]}>{t("ride.suspendedNotice", { reason: `${platform.due} TK` })}</Text>
+          </View>
+        ) : isRequester && platform && platform.unpaidCount >= PRICING.reminderAfterUnpaidRides ? (
+          <View style={[styles.notice, { backgroundColor: colors.warningSoft }]}>
+            <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
+            <Text style={styles.noticeText}>{t("ride.payChargeNotice", { count: platform.unpaidCount, due: platform.due })}</Text>
+          </View>
+        ) : null}
 
         {/* Parcel details */}
         {request.parcel ? (
@@ -203,7 +238,10 @@ export default function RequestDetail() {
           <View style={{ gap: spacing.sm }}>
             <Button title={t("ride.accept")} variant="primary" loading={busy} onPress={() => void run(async () => {
               const res = await backend.acceptRequest(actorId!, request.id);
-              if (!res.ok) toast(res.reason === "taken" ? t("ride.alreadyTaken") : t("ride.cantAcceptOwn"), "danger");
+              if (!res.ok) {
+                const msg = res.reason === "taken" ? t("ride.alreadyTaken") : res.reason === "suspended" ? t("ride.accountSuspended") : t("ride.cantAcceptOwn");
+                toast(msg, "danger");
+              }
             })} />
             <Button title={t("common.cancel")} variant="ghost" onPress={() => router.back()} />
           </View>
@@ -238,6 +276,10 @@ const styles = StyleSheet.create({
   sumStat: { flex: 1, alignItems: "center", gap: 2 },
   sumValue: { fontSize: 18, fontWeight: "800", color: colors.text },
   sumLabel: { fontSize: 12, color: colors.textMuted },
+  chargeRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
+  chargeText: { flex: 1, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
+  notice: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
+  noticeText: { flex: 1, fontSize: 13, fontWeight: "600", color: colors.text, lineHeight: 18 },
   cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
   parcelLine: { fontSize: 14, color: colors.text },
   parcelNote: { fontSize: 13, color: colors.textMuted, fontStyle: "italic" },

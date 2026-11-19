@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet, Image, Alert, Platform } from "react-native";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -11,8 +11,8 @@ import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { estimateRoute, searchPlaces, formatBdt, DHAKA_CENTER, type LatLng, type Place } from "@/lib/dhaka";
-import { carSeatFare, bikeSeatFare } from "@/config/pricing";
-import type { ServiceType, ParcelDetails } from "@/lib/types";
+import { bikeFare, carFare, parcelFare, platformChargeFor, PRICING } from "@/config/pricing";
+import type { ServiceType, ParcelDetails, PlatformSummary } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
 import { useLocationStore } from "@/stores/locationStore";
 import { toast } from "@/stores/toastStore";
@@ -33,6 +33,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   const gpsAccuracy = useLocationStore((s) => s.accuracy);
   const gpsLabel = useLocationStore((s) => s.label);
   const [service, setService] = useState<ServiceType>(initialService);
+  const [seats, setSeats] = useState(1);
   const [pickedPickup, setPickedPickup] = useState<{ point: LatLng; label: string } | null>(null);
   const pickup = pickedPickup?.point ?? gpsCoords ?? userLocation ?? DHAKA_CENTER;
   const pickupLabel = pickedPickup?.label
@@ -73,10 +74,21 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   const routeInfo = useMemo(() => (destination ? estimateRoute(pickup, destination) : null), [pickup, destination]);
   const fare = useMemo(() => {
     if (!routeInfo) return 0;
-    if (service === "bike") return bikeSeatFare(routeInfo.distanceKm, routeInfo.durationMin);
-    if (service === "parcel") return Math.round(carSeatFare(routeInfo.distanceKm, routeInfo.durationMin) * 0.6);
-    return carSeatFare(routeInfo.distanceKm, routeInfo.durationMin);
-  }, [routeInfo, service]);
+    if (service === "bike") return bikeFare(routeInfo.distanceKm);
+    if (service === "parcel") return parcelFare(routeInfo.distanceKm);
+    return carFare(routeInfo.distanceKm, seats);
+  }, [routeInfo, service, seats]);
+  const platformCharge = routeInfo && service !== "parcel" ? platformChargeFor(fare) : 0;
+
+  // Dues/suspension is reloaded every time the sheet opens so the notice is current.
+  const [summary, setSummary] = useState<PlatformSummary | null>(null);
+  useEffect(() => {
+    if (!visible || !actorId) return;
+    let cancelled = false;
+    void backend.getPlatformSummary(actorId).then((s) => { if (!cancelled) setSummary(s); });
+    return () => { cancelled = true; };
+  }, [visible, actorId]);
+  const needsPayment = !!summary && summary.unpaidCount >= PRICING.reminderAfterUnpaidRides;
 
   function chooseDestination(p: Place) {
     setDestination({ lat: p.lat, lng: p.lng });
@@ -103,6 +115,10 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
 
   async function confirm() {
     if (!actorId || busy) return;
+    if (summary?.suspended) {
+      toast(t("ride.accountSuspended"), "danger");
+      return;
+    }
     if (!destination) {
       toast(t("ride.chooseDestinationFirst"), "info");
       destInputRef.current?.focus();
@@ -120,12 +136,15 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
       } : null;
       const req = await backend.createRequest(actorId, {
         service, pickup, pickup_label: pickupLabel, destination, destination_label: destLabel, parcel,
+        seats: service === "car" ? seats : undefined,
       });
       toast(t("ride.requestCreated"), "success");
       onClose();
       router.push(`/request/${req.id}`);
     } catch (e) {
-      toast(e instanceof Error ? e.message : t("common.error"), "danger");
+      const msg = e instanceof Error && e.message === "suspended" ? t("ride.accountSuspended") : e instanceof Error ? e.message : t("common.error");
+      if (e instanceof Error && e.message === "suspended") setSummary((s) => (s ? { ...s, suspended: true } : s));
+      toast(msg, "danger");
     } finally {
       setBusy(false);
     }
@@ -143,11 +162,49 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
           </View>
 
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            {summary?.suspended ? (
+              <View style={[styles.notice, { backgroundColor: colors.dangerSoft }]}>
+                <Ionicons name="ban-outline" size={18} color={colors.danger} />
+                <Text style={[styles.noticeText, { color: colors.danger }]}>
+                  {t("ride.suspendedNotice", { reason: summary.due ? `${summary.due} TK` : t("ride.unpaidCharges") })}
+                </Text>
+              </View>
+            ) : needsPayment ? (
+              <View style={[styles.notice, { backgroundColor: colors.warningSoft }]}>
+                <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
+                <Text style={[styles.noticeText, { color: colors.text }]}>
+                  {t("ride.payChargeNotice", { count: summary?.unpaidCount ?? 0, due: summary?.due ?? 0 })}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.services}>
               <Chip label={t("ride.bike")} icon="bicycle-outline" active={service === "bike"} onPress={() => setService("bike")} />
               <Chip label={t("ride.car")} icon="car-sport-outline" active={service === "car"} onPress={() => setService("car")} />
               <Chip label={t("ride.parcel")} icon="cube-outline" active={service === "parcel"} onPress={() => setService("parcel")} />
             </View>
+
+            {service === "car" ? (
+              <View style={styles.seatBox}>
+                <Text style={styles.fieldLabel}>{t("ride.seats")}</Text>
+                <View style={styles.seatRow}>
+                  {[1, 2, 3, 4].map((n) => (
+                    <Pressable
+                      key={n}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: seats === n }}
+                      onPress={() => setSeats(n)}
+                      style={[styles.seatChip, seats === n && styles.seatChipActive]}
+                    >
+                      <Text style={[styles.seatChipText, seats === n && styles.seatChipTextActive]}>
+                        {n === PRICING.fullCarSeats ? t("ride.fullCar") : t("ride.seatCount", { count: n })}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.seatHint}>{t("ride.seatHint", { rate: PRICING.carPerKmPerSeat })}</Text>
+              </View>
+            ) : null}
 
             <DhakaMap
               height={180}
@@ -250,10 +307,26 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
             ) : (
               <Text style={styles.hint}>{t("ride.selectDestination")}</Text>
             )}
+
+            {routeInfo && service !== "parcel" ? (
+              <View style={styles.chargeRow}>
+                <Ionicons name="receipt-outline" size={16} color={colors.textMuted} />
+                <Text style={styles.chargeText}>
+                  {t("ride.platformCharge", { amount: platformCharge })}{" "}
+                  {t("ride.platformChargeTiers", {
+                    low: PRICING.platformFee.under50,
+                    mid: PRICING.platformFee.under100,
+                    high: PRICING.platformFee.from100,
+                  })}
+                </Text>
+              </View>
+            ) : null}
           </ScrollView>
 
           <View style={styles.footer}>
-            {!canConfirm ? (
+            {summary?.suspended ? (
+              <Text style={[styles.footerHint, { color: colors.danger }]}>{t("ride.accountSuspended")}</Text>
+            ) : !canConfirm ? (
               <Text style={styles.footerHint}>
                 {!destination ? t("ride.chooseDestinationFirst") : t("ride.parcelContactRequired")}
               </Text>
@@ -261,7 +334,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
             <Button
               title={busy ? t("ride.creating") : !destination ? t("ride.chooseDestination") : service === "parcel" ? t("ride.sendParcel") : t("ride.requestRide")}
               onPress={() => void confirm()}
-              disabled={busy}
+              disabled={busy || !!summary?.suspended}
               loading={busy}
               variant="secondary"
             />
@@ -301,6 +374,17 @@ const styles = StyleSheet.create({
   close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   body: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl },
   services: { flexDirection: "row", gap: spacing.sm },
+  notice: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
+  noticeText: { flex: 1, fontSize: 13, fontWeight: "600", lineHeight: 18 },
+  seatBox: { gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md, borderWidth: 1, borderColor: colors.border },
+  seatRow: { flexDirection: "row", gap: spacing.sm },
+  seatChip: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
+  seatChipActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  seatChipText: { fontSize: 13, fontWeight: "700", color: colors.textMuted },
+  seatChipTextActive: { color: colors.primary },
+  seatHint: { fontSize: 12, color: colors.textMuted },
+  chargeRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: spacing.xs },
+  chargeText: { flex: 1, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
   field: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm, borderWidth: 1, borderColor: colors.border },
   fieldLabelRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   marker: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center" },

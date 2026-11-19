@@ -26,9 +26,20 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   has a comment thread; anyone can comment and delete only their own comment.
 - **Ride Share** — a full-screen Dhaka map (pan/zoom, locate-me, live member markers,
   route polyline). Book a **Bike**, **Car**, or **Parcel** with pickup (current location,
-  editable by search or drag-pin) and a Dhaka-only destination autocomplete. Live
-  distance / ETA / fare quote in BDT (৳). Parcels add receiver name & phone, size,
-  weight, note, and an optional photo.
+  editable by search or drag-pin) and a Dhaka-only destination autocomplete. Car riders
+  choose 1–4 seats (**Full car** = 4 seats). Live distance / ETA / fare quote in BDT
+  (৳) with a platform-charge notice. Parcels add receiver name & phone, size, weight,
+  note, and an optional photo.
+- **Fares that never round up** — bike ৳19/km, car ৳20/km per seat (full car =
+  4 × ৳20/km), rounded **down** to the nearest ৳5 (76.5 → 75, 90.5 → 90, 81.5 → 80).
+- **Ugo platform charge** — ৳2 on rides under ৳50, ৳4 on ৳50–99, ৳5 from ৳100,
+  billed to the passenger when the ride completes (parcels exempt). Unpaid charges
+  accrue; after 10 unpaid rides the booking sheet warns the passenger, and the admin
+  can mark charges paid or block the account until they are settled.
+- **Admin console** — the demo admin account (Settings → Admin console) sees every
+  member's completed rides (taken/given), earnings and unpaid Ugo charges, can message
+  any member in-app, mark charges paid, and temporarily block or unblock an account.
+  Blocked accounts cannot book or accept rides until unblocked.
 - **Request lifecycle** — `open → taken → on the way → picked up → completed`
   (plus `cancelled` / `expired`). Open requests auto-expire after 10 minutes.
   The requester sees a "Searching…" pulse; once accepted they get the acceptor's card
@@ -92,6 +103,10 @@ not send email), or use a one-tap demo account on the login screen:
 | Rafi Hasan | `rafi@ulab.demo` | Yamaha FZ · Blue |
 | Nusrat Jahan | `nusrat@ulab.demo` | Toyota Aqua · White |
 | Tanvir Ahmed | `tanvir@ulab.demo` | Suzuki Gixxer · Black |
+| Ugo Admin | `admin@ulab.demo` | Platform admin (no vehicle) |
+
+The admin button sits below the student grid. The admin is left out of ride,
+post and Moment fan-out and has its own console instead of the normal tabs.
 
 **Email sign-in:** only `@ulab.edu.bd` addresses are accepted; anything else shows
 "Please use your university email — it must end with @ulab.edu.bd." and no code is
@@ -105,7 +120,9 @@ the address belongs to you.
 **Try the full loop:** sign in as Rafi and request a ride → switch to Nusrat and accept
 it from the open feed → Rafi gets a notification and sees Nusrat's card + live location,
 and a chat thread opens between them. Sign in as a third account to see the request
-grey out to "Taken".
+grey out to "Taken". Complete the ride to watch the platform charge appear, then
+sign in as the admin (`admin@ulab.demo`) to see rides taken/given, earnings and
+dues, message a member, mark charges paid, or block/unblock an account.
 
 Demo mode seeds Dhaka rides/parcels, Moments, posts, likes, comments, and a conversation.
 The map is a self-contained schematic of Greater Dhaka (no API key needed) with real
@@ -174,8 +191,11 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 - `config/app.config.ts` — request expiry (10 min), Moment maximum lifetime (24h;
   each one is set to 1–24h) and viewer timing, notification categories,
   location/marker intervals, media compression targets.
-- `config/pricing.ts` — base + per-km + per-min fare rules for bike/car (parcel is a
-  fraction of the car fare). All quotes render in BDT.
+- `config/pricing.config.ts` — the fare model: bike ৳19/km, car ৳20/km per seat
+  (4 seats = full car), parcel share of the car fare, floor rounding to ৳5, the
+  platform-charge tiers (৳2 / ৳4 / ৳5) and the 10-unpaid-ride reminder threshold.
+  `config/pricing.ts` holds the maths (`bikeFare`, `carFare`, `parcelFare`,
+  `platformChargeFor`, `quote`). All quotes render in BDT.
 
 ---
 
@@ -184,8 +204,9 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # jest — 83 tests (backend, pricing, search, tiles, blocking,
-                    #        recommendations, email validation, moments)
+npm test            # jest — 96 tests across 8 suites (backend, pricing, platform
+                    #        charges/admin, search, tiles, blocking, recommendations,
+                    #        email validation, moments)
 npm run export:web  # static web build → dist/
 ```
 
@@ -194,8 +215,11 @@ first-accept-wins, taken-only-requester notifications, auto-conversation creatio
 parcel lifecycle, request expiry, fares, Moment seen/expiry (custom 1–24h lifetimes,
 clamping, comment cleanup), Moment comments (author-only deletion), posts, chat read
 receipts (including idempotence), people/place search (prefix, exact-name narrowing,
-typo tolerance), map tile math, two-way blocking, ULAB email validation, and the
-recommendation model (topic extraction, learning loop, dwell, ranking).
+typo tolerance), map tile math, two-way blocking, ULAB email validation, the
+recommendation model (topic extraction, learning loop, dwell, ranking), floor
+rounding and per-seat car fares, and platform charges (single billing on
+completion, parcel exemption, the 10-unpaid-ride reminder, suspension blocking
+book/accept, and admin-only console actions).
 
 ---
 

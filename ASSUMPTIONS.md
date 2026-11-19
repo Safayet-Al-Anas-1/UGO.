@@ -13,11 +13,20 @@
 - ULAB email (@ulab.edu.bd) is encouraged, not required.
 
 ## Money
-- Currency BDT (৳). Fares rounded to nearest 5.
-- car_seat = max(min, base + per_km*km + per_min*min) → round5
-  bike_seat = round5(car_seat * 0.85)
-  full_car  = car_seat * 4
-- Platform commission configurable, default 0% (MVP). Cash only; bKash/Nagad stubs.
+- Currency BDT (৳). Per-kilometre pricing, **rounded down** to the nearest 5
+  (76.5 → 75, 90.5 → 90, 81.5 → 80).
+- bike = floor5(km × 19)
+- car  = floor5(km × 20 × seats); seats 1–4; full car = 4 seats
+- parcel = floor5(car-seat fare × 0.6)
+- Platform charge per completed ride (passenger pays): 2 TK under 50,
+  4 TK under 100, 5 TK from 100. Parcels exempt. Unpaid charges accrue; a
+  reminder appears after 10 unpaid rides. Admin may mark paid or temporarily
+  suspend the account (blocks booking and accepting).
+- NOTE: the brief says bike 19 TK/km but its worked example uses 17 TK/km
+  (17 × 4.5 = 76.5 → 75). The code follows the explicit 19 TK/km; change
+  `PRICING.bikePerKm` in `config/pricing.config.ts` to 17 if the example is
+  authoritative.
+- Cash only; bKash/Nagad stubs.
 
 ## Behaviour
 - Unverified users can browse but cannot book/post.

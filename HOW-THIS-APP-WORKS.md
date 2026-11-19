@@ -250,7 +250,8 @@ abusive. The proof is the 6-digit code that arrives in that inbox — Supabase A
 sends it automatically when you press "Send code". After sending, the app moves to
 the code screen. In **demo mode** there is no real email server, so nothing is
 emailed and the code is always `123456`; the screen also offers four one-tap demo
-students (Ayesha, Rafi, Nusrat, Tanvir), which bypass typing.
+students (Ayesha, Rafi, Nusrat, Tanvir) and a fifth **admin** button, which bypass
+typing.
 
 **`app/(auth)/otp.tsx`** — The six-digit code screen.
 *Why:* Typing a code proves you own the email.
@@ -292,7 +293,9 @@ hand-off so it happens only once.
 *Why:* Ride sharing is visual — people want to see where things are.
 *How:* Shows the Dhaka map with nearby members, your location, and route lines
 for your active request. A sliding panel lists open requests (and your own active
-trip). A floating button opens the booking sheet for bike, car or parcel.
+trip). A floating button opens the booking sheet for bike, car or parcel. If an
+admin has temporarily blocked the account, a red banner appears above the map and
+the book button is disabled.
 
 **`app/(tabs)/chat.tsx`** — The conversation list.
 *Why:* One place to find every conversation.
@@ -315,11 +318,13 @@ status:
 - **Open / searching** — a pulsing radar around the requester and a live list of
   who is nearby.
 - **Taken** — the acceptor's card, their vehicle, a call/chat button, and a live
-  map of both people.
-- **Completed / cancelled / expired** — a summary with fare and route.
+  map of both people. Car requests show the chosen seat count.
+- **Completed / cancelled / expired** — a summary with fare and route, plus the
+  Ugo platform charge (pending while the ride is running, added when it completes).
 
 It is also where an acceptor taps **Accept**; the app asks the backend to accept
-atomically (first tap wins) and shows a toast either way.
+atomically (first tap wins) and shows a toast either way. If either person is
+suspended, the action is refused with a clear message.
 
 **`app/chat/[id].tsx`** — One conversation.
 *Why:* People need a real chat: text, pictures, voice notes, documents and edits.
@@ -378,7 +383,7 @@ link to Settings, and Sign out.
 
 **`app/settings.tsx`** — Settings.
 *Why:* Some preferences belong to the person, not the account.
-*How:* Five cards:
+*How:* Five cards (plus a sixth for admin accounts):
 1. **Notification categories** — mute or unmute ride, parcel, Moment and post
    alerts.
 2. **Blocked accounts** — everyone you have blocked, each with an **Unblock**
@@ -388,6 +393,20 @@ link to Settings, and Sign out.
 4. **Language** — English or বাংলা, saved on the device.
 5. **Privacy + About** — a short explanation of what is shared, the app version,
    and Sign out.
+6. **Admin console** (admin only) — a shield card that opens `app/admin.tsx`.
+
+**`app/admin.tsx`** — The admin console.
+*Why:* Someone has to collect the platform charges, watch who is riding and who is
+earning, and step in when an account does not pay.
+*How:* Only visible to a profile with `is_admin`; everyone else gets "not
+authorised". It summarises every member — completed rides taken (as passenger) and
+given (as driver), money earned on the rides they gave, unpaid Ugo charges with the
+number of unpaid rides, and a Blocked badge. Per member it offers **Mark paid**
+(clears every unpaid charge), **Block / Unblock** (temporarily suspends booking and
+accepting, with a reason and a chat notice), and **Message** (opens a real chat with
+that member). The top card totals members, total due, total earned and blocked
+accounts. Data is owner-scoped: non-admins get an empty list from the backend, not
+just a hidden button.
 
 ---
 
@@ -634,15 +653,22 @@ stop, it converts the pin's coordinates into a readable address and offers
 - Pickup: your GPS spot by default, or choose on the map.
 - Destination: search the built-in Dhaka place list, Google Places, or pick on
   the map.
-- A live fare estimate that updates as the route changes.
+- A live fare estimate that updates as the route changes, now priced per kilometre
+  (bike ৳19/km, car ৳20/km per seat) and rounded **down** to the nearest ৳5.
+- For cars: a seat chooser (1, 2, 3 or **Full car** = 4 seats). Full car costs
+  4 × the one-seat fare; the chosen seat count travels with the request.
+- A Ugo platform-charge line under the quote (৳2 under ৳50, ৳4 under ৳100, ৳5 from
+  ৳100; parcels exempt). After 10 unpaid rides an amber banner asks the passenger
+  to settle them, and a suspended account sees a red banner with Confirm disabled.
 - For parcels: receiver name, phone, size, weight, note and an optional photo.
 The Confirm button creates the request and starts the 10-minute countdown.
 
 **`features/ride/RequestCard.tsx`** — The request summary card.
 *Why:* The same request appears on Home, Ride Share and inside the booking flow.
 *How:* Shows the requester, route, distance, duration and fare, plus a status
-badge. An "Accept" button appears when you are allowed to take it, and it greys
-out to "Taken" once someone else wins.
+badge. Car requests also show how many seats were booked. An "Accept" button
+appears when you are allowed to take it, and it greys out to "Taken" once someone
+else wins; a suspended account is told why it cannot accept.
 
 **`features/ride/useLocation.ts`** — A tiny convenience wrapper.
 *Why:* Screens should not each repeat the same "read location from memory" code.
@@ -747,23 +773,37 @@ Everything is stored in the device's local storage and never leaves it.
 expire". Demo mode must behave the same way, or the demo would teach wrong
 behaviour.
 *How:* The largest logic file. It:
-- Seeds four demo students (with roll numbers, phones, addresses, vehicles), a few
-  requests, Moments, posts, comments and a conversation.
+- Seeds four demo students (with roll numbers, phones, addresses, vehicles) plus a
+  demo **admin** (`admin@ulab.demo`, `is_admin`), a few requests, Moments, posts,
+  comments and a conversation.
+- Prices requests with the real fare engine (bike ৳19/km, car ৳20/km per seat,
+  full car = 4 seats, parcels a share of the car fare), rounds down, and stores the
+  chosen seat count.
 - Stores everything in device storage.
 - Runs all read-modify-write operations one at a time, so two "Accept" taps cannot
   both win.
 - Enforces the 10-minute expiry.
 - Sends notifications when a request is accepted and opens a chat.
+- Writes a **platform charge** once when a ride completes (parcels exempt), refuses
+  to bill the same request twice, and raises a system notification every 10 unpaid
+  rides.
 - Enforces blocking in both directions: a blocked pair cannot start a chat or send
   messages.
+- Enforces **temporary suspension**: a suspended account cannot create or accept a
+  ride.
+- Runs the admin actions: list per-member rides/earnings/dues (non-admins get an
+  empty list), mark charges paid, block/unblock with a reason, and message a member.
+  The admin is excluded from normal fan-out.
 - Publishes change events that `dataStore` listens to.
 - Keeps demo login separate from real login.
 
 **`lib/types.ts`** — The shared dictionary of shapes.
 *Why:* If one screen thinks a profile has `phone` but another thinks it has
 `phone_number`, bugs appear everywhere.
-*How:* Declares what a Profile, RideRequest, Message, Post, Moment, Notification
-and so on look like. It also declares the shape of the database, which gives the
+*How:* Declares what a Profile, RideRequest, Message, Post, Moment, Notification,
+platform charge, platform summary and admin per-member summary look like. The
+profile shape carries the admin/suspension flags (`is_admin`, `suspended`,
+`suspended_reason`, `suspended_at`) and a car request carries `seats`. It also declares the shape of the database, which gives the
 Supabase client automatic checking. Helpers like `displayName()` and `initials()`
 live here too.
 
@@ -863,14 +903,18 @@ image max size (1280 px) and quality (0.7).
 
 **`config/pricing.config.ts`** — The fare recipe numbers.
 *Why:* Fares change; the formula should not.
-*How:* Base fare ৳50, ৳25 per km, ৳2 per minute, minimum ৳60, bike is 85% of car,
-car has 4 seats, commission 0%, rounding to the nearest 5 taka.
+*How:* Bike ৳19 per km, car ৳20 per km per seat, 4 seats = full car, parcel = 60%
+of the car fare, rounding **down** to ৳5, the platform-charge tiers (৳2 under ৳50,
+৳4 under ৳100, ৳5 from ৳100) and the reminder threshold (10 unpaid rides).
 
 **`config/pricing.ts`** — The fare calculator.
 *Why:* One place must own the maths so the app and the receipt never disagree.
-*How:* `carSeatFare` = base + per-km + per-minute, never below the minimum,
-rounded to 5. `bikeSeatFare` = 85% of that. `fullCarFare` = car fare × 4 seats.
-`quote()` returns all three at once.
+*How:* `bikeFare` = km × ৳19, floored to ৳5. `carFare(km, seats)` = km × ৳20 ×
+seats, floored to ৳5 (`carSeatFare` is seats = 1, `fullCarFare` is seats = 4).
+`parcelFare` uses the parcel share. `platformChargeFor(fare)` returns the tier
+charge. `quote(distanceKm)` returns the bike, per-seat and full-car prices together.
+Flooring is deliberate: 76.5 → 75, 90.5 → 90, 81.5 → 80 — the customer is never
+rounded up.
 
 **`config/constants.ts`** — Location constants.
 *Why:* The app needs a campus point and a Dhaka boundary.
@@ -1002,8 +1046,16 @@ system.
 Tests are small programs that check the rules still behave correctly after a
 change. Run them all with `npm test`.
 
-**`__tests__/pricing.test.ts`** — 6 checks that fare rounding, minimum fare, bike
-discount and full-car pricing are correct.
+**`__tests__/pricing.test.ts`** — 10 fare-engine checks: the rates live in the
+config, floor rounding (76.5 → 75, 90.5 → 90, 81.5 → 80), bike ৳19/km, per-seat car
+fares, full car = 4 seats, seat clamping, parcel pricing and the platform-charge
+tiers.
+
+**`__tests__/platform.test.ts`** — 8 platform-charge and admin checks: one charge per
+completed ride (a duplicate completion does not double-bill), parcels exempt, the
+10-unpaid-ride reminder notification, suspension blocking both booking and
+accepting, admin-only list/suspend/mark-paid, per-member ride and earning totals,
+admin messages opening a chat, and the admin being excluded from fan-out.
 
 **`__tests__/tiles.test.ts`** — 15 checks that map coordinates convert to pixels
 and back correctly at every zoom level, that tiles are chosen correctly, and that
@@ -1019,9 +1071,10 @@ Google/OpenStreetMap responses are parsed correctly.
 and lookalike domains are rejected while `@ulab.edu.bd` addresses are accepted
 case-insensitively.
 
-**`__tests__/acceptance.test.ts`** — 27 checks of the whole ride lifecycle in demo
-mode plus Moments: create → first accept wins → second accept is refused →
-notification and chat created → expiry → parcel rules; custom 1–24h Moment
+**`__tests__/acceptance.test.ts`** — 28 checks of the whole ride lifecycle in demo
+mode plus Moments: seeding (four students + admin) → create → first accept wins →
+second accept is refused → notification and chat created → expiry → parcel rules →
+car seat/full-car pricing; custom 1–24h Moment
 lifetimes (with clamping), comment threading and author-only deletion, comment
 cleanup on expiry/delete, and caption/text-colour edits. This is the "does the app
 still make sense" test.
@@ -1047,7 +1100,7 @@ This is the single most important thing to understand before updating anything.
 - **Everything** — accounts, rides, chats, posts, Moments, likes — is stored in
   the browser or phone's local storage.
 - Any **`@ulab.edu.bd`** email plus code `123456` works (nothing is emailed), or
-  use the four one-tap demo students.
+  use the one-tap demo students (or the admin).
 - Demo data never leaves the device. Two different phones do **not** see each
   other's data.
 - Perfect for: demos, UI work, testing on a plane, showing investors.
@@ -1097,13 +1150,26 @@ This is the single most important thing to understand before updating anything.
 ### "I request a ride"
 
 1. Home or Ride Share opens `BookingSheet`.
-2. You pick bike/car/parcel, a pickup and a destination.
+2. You pick bike/car/parcel, a pickup and a destination; for a car you also pick
+   1–4 seats.
 3. `lib/dhaka.ts` estimates distance and duration; `config/pricing.ts` turns that
-   into a fare.
-4. Confirm calls `backend.createRequest`.
-5. The request is saved with status **open** and an expiry 10 minutes away.
-6. The feed updates everywhere, and the request detail screen shows the searching
+   into a floor-rounded fare and a platform charge.
+4. The sheet also asks the backend for your unpaid-charge summary, so the reminder
+   banner appears before you confirm.
+5. Confirm calls `backend.createRequest` (refused if the account is suspended).
+6. The request is saved with status **open**, the seat count and an expiry 10
+   minutes away.
+7. The feed updates everywhere, and the request detail screen shows the searching
    pulse.
+
+### "My ride finishes"
+
+1. The acceptor advances the request to **completed**.
+2. On that transition the backend writes one platform charge for the passenger
+   (`platformChargeFor(fare)`; parcels are exempt) and refuses to add it twice.
+3. Every 10 unpaid rides, a system notification asks the passenger to settle up.
+4. The admin console shows the new due amount; **Mark paid** clears it, and
+   **Block** prevents further booking and accepting until unblocked.
 
 ### "Someone else accepts my request"
 
@@ -1197,7 +1263,15 @@ Agora…) is connected.
 **5. Demo mode is not secure and must never hold real data.**
 There is no password check (any `@ulab.edu.bd` email + `123456`), and everything
 is stored in plain device storage. If a demo build is left online, anyone can sign in as a demo
-student. Keep demo builds off the public internet, or clearly label them.
+student — including the demo admin. Keep demo builds off the public internet, or
+clearly label them.
+
+**5a. The admin console and platform charges are client-side in this build.**
+`is_admin`, suspension and the charge ledger live in the demo backend, so a
+determined user could edit local storage. The checks stop accidental abuse and
+prove the flow, not a hostile one. For real money, the charge write, the suspension
+and every admin action must run behind server-side checks (RLS + a security-definer
+function that verifies the caller's admin role) before launch.
 
 **6. The database may not match the code yet.**
 The migrations describe the intended production schema. Because the backend layer

@@ -26,6 +26,7 @@ export default function Settings() {
   const settings = useDataStore((s) => s.settings);
   const profiles = useDataStore((s) => s.profiles);
   const blocks = useDataStore((s) => s.blocks);
+  const me = profileById(profiles, actorId);
   const blockedProfiles = blocks
     .filter((b) => b.blocker_id === actorId)
     .map((b) => profileById(profiles, b.blocked_id))
@@ -63,6 +64,17 @@ export default function Settings() {
         <View style={{ width: 44 }} />
       </View>
       <ScrollView contentContainerStyle={styles.body}>
+        {me?.is_admin ? (
+          <Pressable style={styles.adminRow} onPress={() => router.push("/admin")} accessibilityRole="button" accessibilityLabel={t("admin.title")}>
+            <View style={styles.adminIcon}><Ionicons name="shield-checkmark" size={20} color={colors.white} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel}>{t("admin.title")}</Text>
+              <Text style={styles.settingHint}>{t("admin.subtitle")}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.primary} />
+          </Pressable>
+        ) : null}
+
         <Card style={{ gap: spacing.md }}>
           <Text style={styles.cardTitle}>{t("settings.muteCategories")}</Text>
           {APP_CONFIG.notifyCategories.map((cat) => {
@@ -158,6 +170,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { fontSize: 18, fontWeight: "800", color: colors.text },
   body: { padding: spacing.lg, gap: spacing.md },
+  adminRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.primarySoft, borderRadius: radius.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.primary },
+  adminIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
   cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
   settingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.xs },
   settingLabel: { fontSize: 15, fontWeight: "600", color: colors.text },
