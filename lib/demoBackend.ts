@@ -4,6 +4,7 @@ import { carSeatFare, bikeSeatFare } from "@/config/pricing";
 import { estimateRoute, routePath, type LatLng } from "./dhaka";
 import type {
   AppNotification,
+  Block,
   CommentLike,
   Conversation,
   ConversationMember,
@@ -61,6 +62,13 @@ function withDb<T>(fn: (t: Tables) => T | Promise<T>, scope = "all"): Promise<T>
 }
 
 const arr = <T>(t: Tables, key: string): T[] => (t[key] ?? []) as T[];
+
+// Blocks are symmetric for contact: either side blocking stops messaging.
+function pairBlocked(t: Tables, a: string, b: string): boolean {
+  return arr<Block>(t, "blocks").some(
+    (x) => (x.blocker_id === a && x.blocked_id === b) || (x.blocker_id === b && x.blocked_id === a),
+  );
+}
 
 export type DemoMember = {
   email: string;
@@ -136,6 +144,7 @@ function fanOut(
   const notifications = (t.notifications ??= []);
   for (const p of profiles) {
     if (p.id === actorId) continue; // never notify the actor
+    if (pairBlocked(t, actorId, p.id)) continue;
     const s = settingsFor(t, p.id);
     if (s.muted[category]) continue;
     const base = build(p);
@@ -586,7 +595,29 @@ class DemoBackend {
   }
 
   // ---- Chat ----
+  async listBlocks(userId: string): Promise<Block[]> {
+    const t = await readTables();
+    return arr<Block>(t, "blocks").filter((b) => b.blocker_id === userId || b.blocked_id === userId);
+  }
+  async blockUser(actorId: string, targetId: string): Promise<void> {
+    if (actorId === targetId) return;
+    await withDb((t) => {
+      const blocks = arr<Block>(t, "blocks");
+      if (!blocks.some((b) => b.blocker_id === actorId && b.blocked_id === targetId)) {
+        (t.blocks ??= []).push({ blocker_id: actorId, blocked_id: targetId, created_at: now() });
+      }
+    }, "blocks");
+  }
+  async unblockUser(actorId: string, targetId: string): Promise<void> {
+    await withDb((t) => {
+      const blocks = arr<Block>(t, "blocks");
+      const i = blocks.findIndex((b) => b.blocker_id === actorId && b.blocked_id === targetId);
+      if (i >= 0) blocks.splice(i, 1);
+    }, "blocks");
+  }
   async startConversation(actorId: string, otherId: string): Promise<string> {
+    const snapshot = await readTables();
+    if (pairBlocked(snapshot, actorId, otherId)) throw new Error("blocked");
     return withDb((t) => this.ensureConversation(t, null, actorId, otherId), "chats");
   }
   async listConversations(userId: string): Promise<{ conversation: Conversation; members: Profile[]; lastMessage: Message | null; unread: number }[]> {
@@ -620,6 +651,12 @@ class DemoBackend {
     attachment?: { kind: MessageAttachmentKind; name?: string | null; duration?: number | null },
   ): Promise<Message> {
     return withDb((t) => {
+      const memberIds = arr<ConversationMember>(t, "conversation_members")
+        .filter((m) => m.conversation_id === conversationId)
+        .map((m) => m.user_id);
+      if (memberIds.some((id) => id !== actorId && pairBlocked(t, actorId, id))) {
+        throw new Error("blocked");
+      }
       const msg: Message = {
         id: uid("msg"),
         conversation_id: conversationId,

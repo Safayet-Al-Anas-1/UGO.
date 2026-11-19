@@ -94,6 +94,7 @@ export type Post = {
 export type ReactionType = "like" | "love" | "haha" | "wow" | "sad" | "angry" | "smile";
 export type PostLike = { post_id: string; user_id: string; type: ReactionType };
 export type CommentLike = { comment_id: string; user_id: string; type: ReactionType };
+export type Block = { blocker_id: string; blocked_id: string; created_at: string };
 export type PostComment = {
   id: string;
   post_id: string;

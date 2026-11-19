@@ -16,6 +16,8 @@ import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
+import { useInterestStore } from "@/stores/interestStore";
+import { toast } from "@/stores/toastStore";
 
 const REACTIONS = ["❤️", "😂", "👍", "🔥", "😮"];
 
@@ -143,10 +145,14 @@ function Viewer() {
     const id = setInterval(() => {
       const p = Math.min(1, (Date.now() - start) / 1000 / duration);
       setProgress(p);
-      if (p >= 1) { clearInterval(id); next(); }
+      if (p >= 1) {
+        clearInterval(id);
+        if (current && !isOwner && actorId) useInterestStore.getState().recordMoment(current, true);
+        next();
+      }
     }, 50);
     return () => clearInterval(id);
-  }, [paused, currentId, duration, next, getProgress]);
+  }, [paused, currentId, duration, next, getProgress, current, isOwner, actorId]);
 
   // Gesture state lives in a ref; handlers reach it through deferred callbacks only.
   const gesture = useRef({ x: 0, y: 0, time: 0, moved: false });
@@ -198,6 +204,8 @@ function Viewer() {
       setReply("");
       setFloatReact("✉️");
       setTimeout(() => setFloatReact(null), 900);
+    } catch {
+      toast(t("chat.blockedCannotMessage"), "danger");
     } finally {
       setSending(false);
     }

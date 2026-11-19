@@ -30,6 +30,7 @@ import {
 import { displayName, type Profile } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
 import { useBookingIntent } from "@/stores/bookingIntentStore";
+import { useDataStore, blockedUserIds } from "@/stores/dataStore";
 import { toast } from "@/stores/toastStore";
 
 type Tab = "people" | "places";
@@ -43,6 +44,8 @@ export default function SearchScreen() {
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
+  const blocks = useDataStore((s) => s.blocks);
+  const hidden = blockedUserIds(blocks, actorId);
 
   const [tab, setTab] = useState<Tab>("people");
   const [query, setQuery] = useState("");
@@ -76,7 +79,7 @@ export default function SearchScreen() {
     return () => { active = false; };
   }, [term, tab]);
 
-  const people = peopleResult?.term === term ? peopleResult.rows : [];
+  const people = (peopleResult?.term === term ? peopleResult.rows : []).filter((p) => !hidden.has(p.id));
   const peopleLoading = tab === "people" && term.length >= MIN_PEOPLE_QUERY && peopleResult?.term !== term;
   const peopleError = peopleResult?.term === term ? peopleResult.error : null;
   const places = placeResult?.term === term ? placeResult.rows : [];

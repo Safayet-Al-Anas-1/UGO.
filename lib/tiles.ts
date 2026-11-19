@@ -11,6 +11,11 @@ export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(zoom)));
 }
 
+/** Keeps fractional zoom for smooth pinch gestures (tiles are still fetched per integer level). */
+export function clampZoomFloat(zoom: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+}
+
 export function lngToWorldX(lng: number, zoom: number): number {
   return ((lng + 180) / 360) * TILE_SIZE * 2 ** zoom;
 }
@@ -89,24 +94,27 @@ export function viewportTiles(
   providerId = TILE_PROVIDERS[0].id,
 ): Tile[] {
   if (width <= 0 || height <= 0) return [];
-  const z = clampZoom(zoom);
-  const c = project(center, z);
+  const smooth = clampZoomFloat(zoom);
+  const z = Math.floor(smooth);
+  const scale = 2 ** (smooth - z);
+  const tileSize = TILE_SIZE * scale;
+  const c = project(center, smooth);
   const left = c.x - width / 2;
   const top = c.y - height / 2;
   const maxIndex = 2 ** z;
-  const minX = Math.floor(left / TILE_SIZE);
-  const maxX = Math.floor((left + width) / TILE_SIZE);
-  const minY = Math.max(0, Math.floor(top / TILE_SIZE));
-  const maxY = Math.min(maxIndex - 1, Math.floor((top + height) / TILE_SIZE));
+  const minX = Math.floor(left / tileSize);
+  const maxX = Math.floor((left + width) / tileSize);
+  const minY = Math.max(0, Math.floor(top / tileSize));
+  const maxY = Math.min(maxIndex - 1, Math.floor((top + height) / tileSize));
   const tiles: Tile[] = [];
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       tiles.push({
         key: `${z}/${x}/${y}`,
         url: tileUrl(z, x, y, providerId),
-        left: Math.round(x * TILE_SIZE - left),
-        top: Math.round(y * TILE_SIZE - top),
-        size: TILE_SIZE,
+        left: Math.round(x * tileSize - left),
+        top: Math.round(y * tileSize - top),
+        size: Math.ceil(tileSize) + 1,
       });
     }
   }
@@ -114,7 +122,7 @@ export function viewportTiles(
 }
 
 export function screenPoint(p: LatLng, center: LatLng, zoom: number, width: number, height: number): WorldPoint {
-  const z = clampZoom(zoom);
+  const z = clampZoomFloat(zoom);
   const c = project(center, z);
   const q = project(p, z);
   return { x: q.x - c.x + width / 2, y: q.y - c.y + height / 2 };

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet, Image, Alert, Platform } from "react-native";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -58,6 +58,16 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const destInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  // The preset only lands once at mount, so re-apply it every time the sheet opens.
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setService(initialService);
+      setBusy(false);
+    }
+  }
 
   const suggestions = useMemo(() => searchPlaces(destQuery), [destQuery]);
   const routeInfo = useMemo(() => (destination ? estimateRoute(pickup, destination) : null), [pickup, destination]);
@@ -92,7 +102,16 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   const canConfirm = !!destination && (service !== "parcel" || (receiverName.trim() && receiverPhone.trim()));
 
   async function confirm() {
-    if (!actorId || !destination || !canConfirm || busy) return;
+    if (!actorId || busy) return;
+    if (!destination) {
+      toast(t("ride.chooseDestinationFirst"), "info");
+      destInputRef.current?.focus();
+      return;
+    }
+    if (service === "parcel" && (!receiverName.trim() || !receiverPhone.trim())) {
+      toast(t("ride.parcelContactRequired"), "info");
+      return;
+    }
     setBusy(true);
     try {
       const parcel: ParcelDetails | null = service === "parcel" ? {
@@ -105,6 +124,8 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
       toast(t("ride.requestCreated"), "success");
       onClose();
       router.push(`/request/${req.id}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : t("common.error"), "danger");
     } finally {
       setBusy(false);
     }
@@ -172,6 +193,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
                 </Pressable>
               </View>
               <TextInput
+                ref={destInputRef}
                 value={destQuery}
                 onChangeText={(v) => { setDestQuery(v); if (destination) { setDestination(null); setDestLabel(""); } }}
                 placeholder={t("ride.searchDestination")}
@@ -231,10 +253,15 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
           </ScrollView>
 
           <View style={styles.footer}>
+            {!canConfirm ? (
+              <Text style={styles.footerHint}>
+                {!destination ? t("ride.chooseDestinationFirst") : t("ride.parcelContactRequired")}
+              </Text>
+            ) : null}
             <Button
-              title={busy ? t("ride.creating") : service === "parcel" ? t("ride.sendParcel") : t("ride.requestRide")}
+              title={busy ? t("ride.creating") : !destination ? t("ride.chooseDestination") : service === "parcel" ? t("ride.sendParcel") : t("ride.requestRide")}
               onPress={() => void confirm()}
-              disabled={!canConfirm}
+              disabled={busy}
               loading={busy}
               variant="secondary"
             />
@@ -305,4 +332,5 @@ const styles = StyleSheet.create({
   quoteDivider: { width: 1, height: 32, backgroundColor: colors.border },
   hint: { textAlign: "center", color: colors.textMuted, fontSize: 13, padding: spacing.sm },
   footer: { padding: spacing.lg, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  footerHint: { fontSize: 12, color: colors.textMuted, fontWeight: "600", textAlign: "center", marginBottom: spacing.sm },
 });

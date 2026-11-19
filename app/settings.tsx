@@ -1,19 +1,21 @@
 import React from "react";
-import { View, Text, StyleSheet, ScrollView, Switch } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Switch, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Button } from "@/components/Button";
+import { Avatar } from "@/components/Avatar";
 import { Card, IconButton } from "@/components/ui";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { useLocaleStore } from "@/i18n";
 import { backend } from "@/lib/backend";
+import { displayName } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
 import { useOnboardingStore } from "@/stores/onboardingStore";
-import { useDataStore } from "@/stores/dataStore";
+import { useDataStore, profileById } from "@/stores/dataStore";
 import { useLocationStore } from "@/stores/locationStore";
 import { toast } from "@/stores/toastStore";
 
@@ -22,6 +24,12 @@ export default function Settings() {
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const settings = useDataStore((s) => s.settings);
+  const profiles = useDataStore((s) => s.profiles);
+  const blocks = useDataStore((s) => s.blocks);
+  const blockedProfiles = blocks
+    .filter((b) => b.blocker_id === actorId)
+    .map((b) => profileById(profiles, b.blocked_id))
+    .filter((p): p is NonNullable<typeof p> => !!p);
   const reset = useOnboardingStore((s) => s.reset);
   const { lang, setLang } = useLocaleStore();
   const tracking = useLocationStore((s) => s.tracking);
@@ -39,6 +47,12 @@ export default function Settings() {
     reset();
     await supabase.auth.signOut();
     router.replace("/(auth)/login");
+  }
+
+  async function unblock(userId: string) {
+    if (!actorId) return;
+    await backend.unblockUser(actorId, userId);
+    toast(t("chat.unblockDone"), "success");
   }
 
   return (
@@ -69,6 +83,24 @@ export default function Settings() {
               </View>
             );
           })}
+        </Card>
+
+        <Card style={{ gap: spacing.md }}>
+          <Text style={styles.cardTitle}>{t("settings.blockedAccounts")}</Text>
+          {blockedProfiles.length === 0 ? (
+            <Text style={styles.settingHint}>{t("settings.noBlockedAccounts")}</Text>
+          ) : (
+            blockedProfiles.map((p) => (
+              <View key={p.id} style={styles.settingRow}>
+                <Avatar profile={p} size={38} />
+                <Text style={[styles.settingLabel, { flex: 1 }]} numberOfLines={1}>{displayName(p)}</Text>
+                <Pressable style={styles.unblockBtn} onPress={() => void unblock(p.id)} accessibilityRole="button">
+                  <Text style={styles.unblockText}>{t("chat.unblock")}</Text>
+                </Pressable>
+              </View>
+            ))
+          )}
+          <Text style={styles.settingHint}>{t("settings.blockedHint")}</Text>
         </Card>
 
         <Card style={{ gap: spacing.md }}>
@@ -130,6 +162,8 @@ const styles = StyleSheet.create({
   settingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.xs },
   settingLabel: { fontSize: 15, fontWeight: "600", color: colors.text },
   settingHint: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  unblockBtn: { paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.full, backgroundColor: colors.primarySoft },
+  unblockText: { fontSize: 13, fontWeight: "800", color: colors.primary },
   langRow: { flexDirection: "row", gap: spacing.md },
   locationWarn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.dangerSoft, borderRadius: radius.md, padding: spacing.sm },
   locationWarnText: { flex: 1, fontSize: 12, color: colors.danger, lineHeight: 17 },

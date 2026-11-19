@@ -33,10 +33,12 @@ git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-
 
 - [ ] `npm run typecheck` passes.
 - [ ] `npm run lint` passes.
-- [ ] `npm test` passes (51 checks: pricing 6, tiles 15, search 7, acceptance 23).
+- [ ] `npm test` passes (71 checks: pricing 6, tiles 15, search 7, acceptance 23,
+  blocking 5, recommendations 15).
 - [ ] `npm run export:web` succeeds.
 - [ ] I clicked through the golden paths in a browser: login → request → accept →
-  chat → search → post.
+  chat → search → post → open comments sheet → open photo viewer → block and
+  unblock a contact → switch For you / Latest.
 
 ### App identity & assets
 
@@ -154,6 +156,19 @@ Use two real accounts (not demo) on two devices:
   or video is transmitted.
 - [ ] The feature is labelled as a preview, or hidden, until a real calling service
   is connected.
+
+### C7. Blocking and feed learning
+
+- [ ] `0005_blocking.sql` was run; `blocks` has RLS on and the three owner-only
+  policies (read / insert / delete).
+- [ ] On staging, a blocked pair cannot create a chat or send messages in either
+  direction (demo mode proves the rules; the live data layer still needs C4).
+- [ ] Blocked people are hidden from the feed, comments, Moments, notifications
+  and people search.
+- [ ] The "what you like" profile (topics, authors, reading time) is stored on the
+  device only and is never uploaded; no third-party analytics receives it.
+- [ ] Clearing app data resets the interest profile; the block list persists on the
+  server (only the user can remove a block).
 
 ---
 

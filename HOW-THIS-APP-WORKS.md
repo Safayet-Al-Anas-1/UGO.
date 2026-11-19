@@ -320,6 +320,9 @@ atomically (first tap wins) and shows a toast either way.
 and theirs on the left. The composer supports typing, attaching an image (with a
 crop step), a video, a file, or recording a voice note. Long-press your own
 message to edit or delete it. It also shows typing indicators and read receipts.
+Tapping a photo opens the full-screen viewer. The "…" menu blocks the person
+(after a confirmation card); a pink banner then replaces the composer with an
+**Unblock** link, and calls are hidden until you unblock.
 
 **`app/call/[id].tsx`** — The call screen.
 *Why:* A ride is easier to coordinate with a call.
@@ -365,13 +368,15 @@ link to Settings, and Sign out.
 
 **`app/settings.tsx`** — Settings.
 *Why:* Some preferences belong to the person, not the account.
-*How:* Four cards:
+*How:* Five cards:
 1. **Notification categories** — mute or unmute ride, parcel, Moment and post
    alerts.
-2. **Live location** — a switch that starts/stops GPS tracking, plus a warning if
+2. **Blocked accounts** — everyone you have blocked, each with an **Unblock**
+   button (or a friendly "you haven't blocked anyone" line).
+3. **Live location** — a switch that starts/stops GPS tracking, plus a warning if
    permission is denied.
-3. **Language** — English or বাংলা, saved on the device.
-4. **Privacy + About** — a short explanation of what is shared, the app version,
+4. **Language** — English or বাংলা, saved on the device.
+5. **Privacy + About** — a short explanation of what is shared, the app version,
    and Sign out.
 
 ---
@@ -439,6 +444,12 @@ appear on nearly every screen.
 - **EmptyState** — a friendly icon + message for "nothing here yet".
 - **Loading** — a centred spinner.
 
+**`components/ImageLightbox.tsx`** — Full-screen photos.
+*Why:* Tapping a picture should fill the screen, like Messenger or Instagram.
+*How:* A black overlay with the photo centred; pinch or double-tap to zoom, drag
+to pan, swipe left/right between pictures, swipe down to close, an image counter,
+and arrows for mouse users.
+
 **`components/chat/ImageCropper.tsx`** — Crop a picture before sending.
 *Why:* Photos straight from a camera are the wrong shape and huge.
 *How:* Opens a full-screen crop view with pinch/drag-style controls, then uses the
@@ -465,9 +476,20 @@ more than one screen. Folders group them by feature.
 *Why:* A post is complex: text, pictures, reactions, comments, replies, shares.
 *How:* Shows the author, time, text and images. Below it, a reaction bar (👍 like,
 ❤️ love, 😆 haha, 😮 wow, 😢 sad, 😡 angry, plus the app's smile icon). Tapping
-Comment opens the comment list; comments can be liked and replied to, and each
-reply is indented. It also shows a share action and a "…" menu for delete on your
-own post.
+a picture opens the full-screen photo viewer. Tapping Comment opens the comments
+sheet (see below). It also shows a share action and a "…" menu for delete on your
+own post. Every reaction or share also teaches the "For you" feed what you like.
+
+**`features/community/CommentsSheet.tsx`** — The full-screen comment window.
+*Why:* Facebook-style comments need room, not a cramped strip under the post.
+*How:* Slides up over the screen with the post preview pinned at the top, threaded
+comments (replies indented), a reaction picker on each comment, a reply bar, and a
+composer at the bottom. It hides comments from people you have blocked.
+
+**`features/community/reactions.tsx`** — The reaction pieces.
+*Why:* The post card and the comments sheet both draw the same little faces.
+*How:* Exports the reaction icons, the counting helper, the summary row, and the
+pop-up picker.
 
 #### Moments
 
@@ -610,7 +632,8 @@ error message, with setters for each.
 *Why:* Loading the feed, chats, people and notifications separately on every
 screen would be slow and inconsistent.
 *How:* Once per login it loads everything relevant: profiles, requests, Moments,
-posts, likes, comments, comment likes, notifications, conversations and settings.
+posts, likes, comments, comment likes, notifications, conversations, blocks and
+settings.
 It also subscribes to backend change events and refreshes shortly after any
 change. Finally it holds small helper calculations used by the tab bar: number of
 open requests, unread notifications, unread chats, and how many community items
@@ -639,6 +662,14 @@ after 3.2 seconds. `toast(...)` is a shortcut that can be called outside React.
 **`stores/momentViewerStore.ts`** — Which story is open.
 *Why:* The viewer lives above all screens, but any screen may open it.
 *How:* Stores whether it is open, for which person, and for which Moment.
+
+**`stores/interestStore.ts`** — What you like.
+*Why:* The "For you" feed needs to remember what each person reacts to, without a
+server.
+*How:* Keeps a small on-device profile (favourite topics, favourite authors, time
+spent, Moments finished), loads it on login, updates it whenever you react,
+comment, share, read a post for a minute, or watch a Moment to the end, and saves
+it to the device a fraction of a second later.
 
 **`stores/bookingIntentStore.ts`** — The search → booking hand-off.
 *Why:* Choosing a place in search and then pressing "Use as destination" must
@@ -687,6 +718,8 @@ behaviour.
   both win.
 - Enforces the 10-minute expiry.
 - Sends notifications when a request is accepted and opens a chat.
+- Enforces blocking in both directions: a blocked pair cannot start a chat or send
+  messages.
 - Publishes change events that `dataStore` listens to.
 - Keeps demo login separate from real login.
 
@@ -697,6 +730,15 @@ behaviour.
 and so on look like. It also declares the shape of the database, which gives the
 Supabase client automatic checking. Helpers like `displayName()` and `initials()`
 live here too.
+
+**`lib/recommend.ts`** — The "For you" ranking brain.
+*Why:* The audience asked to see more of what they engage with.
+*How:* A pure, testable model. It guesses a post's topics from whole-word keywords
+and hashtags (English and বাংলা), learns weights from likes (3), comments (4),
+shares (5), a full minute of reading (2 per minute, up to 3 minutes), and finished
+Moments (3). Each post then scores on freshness, learned topics and authors,
+community engagement, and pictures, minus a small penalty for posts you already
+stared at. "Latest" simply sorts by time.
 
 **`lib/dhaka.ts`** — Dhaka geography and simple maths.
 *Why:* The app is deliberately Dhaka-only for routing and fares.
@@ -859,6 +901,12 @@ non-empty phone numbers, trigram indexes for fast partial text matching, and a
 roll/phone matches first, and returns at most 50 rows. It is `security invoker`,
 so the caller's own permissions and RLS still apply — it cannot be used to bypass
 privacy rules.
+
+**`supabase/migrations/0005_blocking.sql`** — The block list table.
+*Why:* "Block" must be enforced by the database, not just hidden in the app.
+*How:* Creates a `blocks` table (blocker, blocked, when), turns on row-level
+security, and lets each person read, add and remove only their own block rows.
+Chat and message rules then use it in both directions.
 
 **`supabase/storage.sql`** — File storage rules.
 *Why:* Profile photos are public; student ID cards and selfies are sensitive.

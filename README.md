@@ -38,10 +38,20 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   unread badge and opens a notification center; tapping a notification deep-links to the
   exact item. Each category can be muted in Settings.
 - **Chat** — conversation list with last message / time / unread; a 1:1 thread is
-  auto-created between requester and acceptor on acceptance. Text & image messages,
-  typing indicators, read receipts, and real-time delivery.
-- **Community** — the Moments strip plus a post feed (text + images) with like,
-  comment, and share, and a floating "+" to create a post.
+  auto-created between requester and acceptor on acceptance. Text, photo, video, file,
+  and voice messages; edit & delete; typing indicators; read receipts; audio/video call
+  UI; and Messenger-style **blocking** (confirm sheet, blocked banner + composer,
+  unblock from the banner or Settings → Blocked accounts). Blocked pairs can't message
+  or start chats either way, and blocked people are hidden from the feed, comments,
+  Moments, notifications, and search.
+- **Community** — the Moments strip plus a post feed (text + images) with reactions,
+  a full-screen comments sheet (threaded replies + per-comment reactions), a
+  full-screen photo viewer (pinch/double-tap zoom, swipe between images), share,
+  and a floating "+" to create a post.
+- **For you feed** — a second feed tab ranks posts by freshness, learned topics and
+  authors, and community engagement. Liking, commenting, sharing, watching a post for
+  a full minute, or finishing a Moment teaches the on-device profile more of what you
+  like; "Latest" is always one tap away.
 - **Global search** — find students by name, roll number, phone, email or address, and
   search places (Google Places when a key is set, OpenStreetMap otherwise) from the home
   app bar; a selected place becomes your ride destination.
@@ -92,7 +102,7 @@ Dhaka-only and computed locally.
 2. Run the SQL files in order in the SQL editor:
    `supabase/migrations/0001_init.sql` → `supabase/migrations/0002_fixes.sql` →
    `supabase/migrations/0003_community.sql` → `supabase/migrations/0004_search.sql` →
-   `supabase/storage.sql`.
+   `supabase/migrations/0005_blocking.sql` → `supabase/storage.sql`.
 3. (Optional) Run `supabase/seed.sql` for demo rows, then create the demo users in the
    Auth dashboard (see `ASSUMPTIONS.md`).
 4. Copy `.env.example` to `.env` and fill:
@@ -155,14 +165,16 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # jest — 26 acceptance + pricing tests
+npm test            # jest — 71 tests (backend, pricing, search, tiles, blocking, recommendations)
 npm run export:web  # static web build → dist/
 ```
 
 The test suite covers backend fan-out (excludes actor, respects mutes), atomic
 first-accept-wins, taken-only-requester notifications, auto-conversation creation,
-parcel lifecycle, request expiry, fares, Moment seen/expiry, posts, and chat read
-receipts (including idempotence).
+parcel lifecycle, request expiry, fares, Moment seen/expiry, posts, chat read
+receipts (including idempotence), people/place search, map tile math, two-way
+blocking, and the recommendation model (topic extraction, learning loop, dwell,
+ranking).
 
 ---
 
@@ -178,10 +190,12 @@ receipts (including idempotence).
 
 ```
 app/            expo-router screens — (auth), (onboarding), (tabs), and stack routes
-features/       ride (map, booking, request card), moments (strip, viewer, create)
-components/     shared UI (Button, Card, Avatar, Toast, …)
-stores/         zustand stores (auth, data, toast, onboarding)
-lib/            backend adapter, demo backend, Dhaka geo/routing, types, time
+features/       ride (map, booking, request card), moments (strip, viewer, create),
+                community (post card, comments sheet, reactions)
+components/     shared UI (Button, Card, Avatar, Toast, ImageLightbox, …)
+stores/         zustand stores (auth, data, interest, toast, onboarding)
+lib/            backend adapter, demo backend, recommendation model, Dhaka geo/routing,
+                types, time
 config/         app config + pricing
 i18n/           en.json / bn.json + locale store
 supabase/       migrations, storage policies, seed

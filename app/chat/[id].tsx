@@ -16,6 +16,7 @@ import { Avatar } from "@/components/Avatar";
 import { IconButton, Loading } from "@/components/ui";
 import { ImageCropper } from "@/components/chat/ImageCropper";
 import { FileBubble, VideoBubble, VoiceBubble } from "@/components/chat/MediaBubble";
+import { ImageLightbox } from "@/components/ImageLightbox";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend, isDemoMode } from "@/lib/backend";
@@ -23,7 +24,7 @@ import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { displayName, type Message, type MessageAttachmentKind } from "@/lib/types";
 import { clockTime } from "@/lib/time";
 import { useAuthStore } from "@/stores/authStore";
-import { useDataStore, profileById } from "@/stores/dataStore";
+import { useDataStore, profileById, iBlocked } from "@/stores/dataStore";
 import { toast } from "@/stores/toastStore";
 
 const DEMO_REPLIES = [
@@ -47,17 +48,23 @@ export default function Conversation() {
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const profiles = useDataStore((s) => s.profiles);
   const conversations = useDataStore((s) => s.conversations);
+  const blocks = useDataStore((s) => s.blocks);
   const summary = conversations.find((c) => c.conversation.id === id);
   const other = summary?.members.find((m) => m.id !== actorId) ?? null;
+  const blocked = iBlocked(blocks, actorId, other?.id);
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
   const [typing, setTyping] = useState(false);
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [cropping, setCropping] = useState(false);
+  const [photo, setPhoto] = useState<{ images: string[]; index: number } | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -119,8 +126,13 @@ export default function Conversation() {
       return;
     }
     if (!body && !imageUri && !attachment) return;
-    setText("");
-    await backend.sendMessage(actorId, id, body || null, imageUri, attachment);
+    try {
+      await backend.sendMessage(actorId, id, body || null, imageUri, attachment);
+      setText("");
+    } catch (e) {
+      toast(e instanceof Error && e.message === "blocked" ? t("chat.blockedCannotMessage") : t("common.error"), "danger");
+      return;
+    }
     // Demo: the other member types back and replies, showcasing realtime + receipts.
     if (isDemoMode && other && DEMO_MEMBERS.some((m) => m.id === other.id)) {
       const otherId = other.id;
@@ -147,6 +159,25 @@ export default function Conversation() {
     if (!actorId) return;
     setActionMsg(null);
     if (await backend.deleteMessage(actorId, m.id)) toast(t("chat.messageDeleted"), "success");
+  }
+
+  async function blockContact() {
+    if (!actorId || !other || blockBusy) return;
+    setBlockBusy(true);
+    try {
+      await backend.blockUser(actorId, other.id);
+      setConfirmBlock(false);
+      toast(t("chat.blockDone", { name: displayName(other) }), "success");
+    } finally {
+      setBlockBusy(false);
+    }
+  }
+
+  async function unblockContact() {
+    if (!actorId || !other) return;
+    setMenuOpen(false);
+    await backend.unblockUser(actorId, other.id);
+    toast(t("chat.unblockDone"), "success");
   }
 
   async function pickPicture() {
@@ -220,6 +251,10 @@ export default function Conversation() {
 
   if (!summary) return <Loading />;
 
+  const imageMsgs = messages.filter(
+    (m) => (m.attachment_kind ?? (m.image_path ? "image" : null)) === "image" && m.image_path,
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
@@ -229,21 +264,44 @@ export default function Conversation() {
           <Text style={styles.headerName} numberOfLines={1}>{displayName(other)}</Text>
           <Text style={styles.headerStatus}>{typing ? t("chat.typing") : t("chat.online")}</Text>
         </View>
+        {!blocked ? (
+          <>
+            <IconButton
+              name="call-outline"
+              onPress={() => router.push(`/call/${id}?mode=audio`)}
+              label={t("chat.audioCall")}
+              size={21}
+              color={colors.primary}
+            />
+            <IconButton
+              name="videocam-outline"
+              onPress={() => router.push(`/call/${id}?mode=video`)}
+              label={t("chat.videoCall")}
+              size={22}
+              color={colors.primary}
+            />
+          </>
+        ) : null}
         <IconButton
-          name="call-outline"
-          onPress={() => router.push(`/call/${id}?mode=audio`)}
-          label={t("chat.audioCall")}
-          size={21}
-          color={colors.primary}
-        />
-        <IconButton
-          name="videocam-outline"
-          onPress={() => router.push(`/call/${id}?mode=video`)}
-          label={t("chat.videoCall")}
+          name="ellipsis-horizontal"
+          onPress={() => setMenuOpen(true)}
+          label={t("chat.more")}
           size={22}
           color={colors.primary}
         />
       </View>
+
+      {blocked ? (
+        <View style={styles.blockedBanner}>
+          <Ionicons name="ban" size={16} color={colors.danger} />
+          <Text style={styles.blockedBannerText} numberOfLines={1}>
+            {t("chat.blockedBanner", { name: displayName(other) })}
+          </Text>
+          <Pressable onPress={() => void unblockContact()} accessibilityRole="button">
+            <Text style={styles.blockedBannerAction}>{t("chat.unblock")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={0}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.messages} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}>
@@ -260,7 +318,18 @@ export default function Conversation() {
                   style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}
                 >
                   {kind === "image" && m.image_path ? (
-                    <Image source={{ uri: m.image_path }} style={styles.bubbleImage} resizeMode="cover" />
+                    <Pressable
+                      onPress={() =>
+                        setPhoto({
+                          images: imageMsgs.map((x) => x.image_path as string),
+                          index: Math.max(0, imageMsgs.findIndex((x) => x.id === m.id)),
+                        })
+                      }
+                      accessibilityRole="imagebutton"
+                      accessibilityLabel={t("community.viewImage")}
+                    >
+                      <Image source={{ uri: m.image_path }} style={styles.bubbleImage} resizeMode="cover" />
+                    </Pressable>
                   ) : null}
                   {kind === "video" && m.image_path ? <VideoBubble uri={m.image_path} /> : null}
                   {kind === "file" ? <FileBubble name={m.attachment_name ?? t("chat.file")} mine={mine} /> : null}
@@ -299,7 +368,17 @@ export default function Conversation() {
           </View>
         ) : null}
 
-        {recorderState.isRecording ? (
+        {blocked ? (
+          <View style={styles.blockedComposer}>
+            <Ionicons name="lock-closed-outline" size={18} color={colors.textMuted} />
+            <Text style={styles.blockedComposerText} numberOfLines={1}>
+              {t("chat.blockedComposer", { name: displayName(other) })}
+            </Text>
+            <Pressable onPress={() => void unblockContact()} accessibilityRole="button">
+              <Text style={styles.blockedBannerAction}>{t("chat.unblock")}</Text>
+            </Pressable>
+          </View>
+        ) : recorderState.isRecording ? (
           <View style={styles.recordingBar}>
             <View style={styles.recDot} />
             <Text style={styles.recTime}>{formatDuration(recorderState.durationMillis)}</Text>
@@ -342,6 +421,66 @@ export default function Conversation() {
           </View>
         )}
       </KeyboardAvoidingView>
+
+      <ImageLightbox
+        visible={!!photo}
+        images={photo?.images ?? []}
+        index={photo?.index ?? 0}
+        onClose={() => setPhoto(null)}
+      />
+
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <View style={styles.sheetScrim}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuOpen(false)} accessibilityLabel={t("common.close")} />
+          <View style={styles.sheet}>
+            {blocked ? (
+              <Pressable style={styles.sheetItem} onPress={() => void unblockContact()} accessibilityRole="button">
+                <Ionicons name="person-add-outline" size={20} color={colors.success} />
+                <Text style={styles.sheetText}>{t("chat.unblock")}</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.sheetItem}
+                onPress={() => { setMenuOpen(false); setConfirmBlock(true); }}
+                accessibilityRole="button"
+              >
+                <Ionicons name="ban-outline" size={20} color={colors.danger} />
+                <Text style={[styles.sheetText, { color: colors.danger }]}>{t("chat.block")}</Text>
+              </Pressable>
+            )}
+            <Pressable style={[styles.sheetItem, styles.sheetCancel]} onPress={() => setMenuOpen(false)} accessibilityRole="button">
+              <Text style={[styles.sheetText, { color: colors.textMuted }]}>{t("common.cancel")}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={confirmBlock} transparent animationType="fade" onRequestClose={() => setConfirmBlock(false)}>
+        <View style={styles.dialogScrim}>
+          <View style={styles.dialog}>
+            <Text style={styles.dialogTitle}>{t("chat.blockTitle", { name: displayName(other) })}</Text>
+            <Text style={styles.dialogBody}>{t("chat.blockBody")}</Text>
+            <View style={styles.dialogActions}>
+              <Pressable
+                style={[styles.dialogBtn, styles.dialogCancel]}
+                onPress={() => setConfirmBlock(false)}
+                disabled={blockBusy}
+                accessibilityRole="button"
+              >
+                <Text style={styles.dialogCancelText}>{t("common.cancel")}</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.dialogBtn, styles.dialogDanger]}
+                onPress={() => void blockContact()}
+                disabled={blockBusy}
+                accessibilityRole="button"
+              >
+                <Text style={styles.dialogDangerText}>{blockBusy ? t("common.loading") : t("chat.block")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={!!actionMsg} transparent animationType="fade" onRequestClose={() => setActionMsg(null)}>
         <View style={styles.sheetScrim}>
@@ -472,6 +611,11 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   headerName: { fontSize: 16, fontWeight: "800", color: colors.text },
   headerStatus: { fontSize: 12, color: colors.success, fontWeight: "600" },
+  blockedBanner: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.dangerSoft, borderBottomWidth: 1, borderBottomColor: colors.border },
+  blockedBannerText: { flex: 1, fontSize: 12, fontWeight: "600", color: colors.danger },
+  blockedBannerAction: { fontSize: 13, fontWeight: "800", color: colors.primary },
+  blockedComposer: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, backgroundColor: colors.surfaceAlt, borderTopWidth: 1, borderTopColor: colors.border },
+  blockedComposerText: { flex: 1, fontSize: 13, fontWeight: "600", color: colors.textMuted },
   messages: { padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.lg },
   bubbleRow: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, maxWidth: "85%" },
   bubbleRowMine: { alignSelf: "flex-end", flexDirection: "row-reverse" },
@@ -519,4 +663,14 @@ const styles = StyleSheet.create({
   previewBtnPrimaryText: { color: colors.white, fontWeight: "800", fontSize: 15 },
   previewBtnGhost: { backgroundColor: "rgba(255,255,255,0.14)" },
   previewBtnGhostText: { color: colors.white, fontWeight: "700", fontSize: 15 },
+  dialogScrim: { flex: 1, backgroundColor: colors.scrim, alignItems: "center", justifyContent: "center", padding: spacing.xl },
+  dialog: { width: "100%", maxWidth: 420, backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.xl, gap: spacing.sm },
+  dialogTitle: { fontSize: 18, fontWeight: "800", color: colors.text },
+  dialogBody: { fontSize: 14, lineHeight: 20, color: colors.textMuted },
+  dialogActions: { flexDirection: "row", gap: spacing.md, marginTop: spacing.md },
+  dialogBtn: { flex: 1, height: 48, borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
+  dialogCancel: { backgroundColor: colors.surfaceAlt },
+  dialogCancelText: { fontSize: 15, fontWeight: "800", color: colors.text },
+  dialogDanger: { backgroundColor: colors.danger },
+  dialogDangerText: { fontSize: 15, fontWeight: "800", color: colors.white },
 });

@@ -11,7 +11,7 @@ import { backend } from "@/lib/backend";
 import type { AppNotification } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { useAuthStore } from "@/stores/authStore";
-import { useDataStore, profileById } from "@/stores/dataStore";
+import { useDataStore, profileById, blockedUserIds } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
 
 const CAT_ICON = { ride: "car-sport", parcel: "cube", moment: "aperture", post: "people", request_taken: "checkmark-circle", system: "notifications" } as const;
@@ -23,7 +23,10 @@ export default function Notifications() {
   const notifications = useDataStore((s) => s.notifications);
   const profiles = useDataStore((s) => s.profiles);
   const moments = useDataStore((s) => s.moments);
+  const blocks = useDataStore((s) => s.blocks);
   const openViewer = useMomentViewerStore((s) => s.openViewer);
+  const hidden = blockedUserIds(blocks, actorId);
+  const visible = notifications.filter((n) => !hidden.has(n.actor_id));
 
   async function open(n: AppNotification) {
     await backend.markNotificationRead(n.id);
@@ -46,10 +49,10 @@ export default function Notifications() {
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.body}>
-        {notifications.length === 0 ? (
+        {visible.length === 0 ? (
           <EmptyState icon="notifications-outline" title={t("notifications.empty")} />
         ) : (
-          notifications.map((n) => {
+          visible.map((n) => {
             const actor = profileById(profiles, n.actor_id);
             return (
               <Pressable key={n.id} style={[styles.row, !n.read && styles.rowUnread]} onPress={() => void open(n)} accessibilityRole="button">

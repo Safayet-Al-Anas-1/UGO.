@@ -76,8 +76,12 @@ export default function RequestDetail() {
 
   async function openChat() {
     if (!actorId || !other) return;
-    const conv = await backend.startConversation(actorId, other.id);
-    router.push(`/chat/${conv}`);
+    try {
+      const conv = await backend.startConversation(actorId, other.id);
+      router.push(`/chat/${conv}`);
+    } catch {
+      toast(t("chat.blockedCannotMessage"), "danger");
+    }
   }
 
   function call() {

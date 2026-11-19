@@ -6,7 +6,7 @@ import { Avatar } from "@/components/Avatar";
 import { colors, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { useAuthStore } from "@/stores/authStore";
-import { useDataStore, profileById } from "@/stores/dataStore";
+import { useDataStore, profileById, blockedUserIds } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
 import type { Moment, Profile } from "@/lib/types";
 
@@ -17,11 +17,14 @@ export function MomentsStrip() {
   const moments = useDataStore((s) => s.moments);
   const profiles = useDataStore((s) => s.profiles);
   const seen = useDataStore((s) => s.seenMomentIds);
+  const blocks = useDataStore((s) => s.blocks);
   const openViewer = useMomentViewerStore((s) => s.openViewer);
 
   const groups = useMemo(() => {
+    const hidden = blockedUserIds(blocks, actorId);
     const byUser = new Map<string, Moment[]>();
     for (const m of moments) {
+      if (hidden.has(m.user_id)) continue;
       const list = byUser.get(m.user_id) ?? [];
       list.push(m);
       byUser.set(m.user_id, list);
@@ -35,7 +38,7 @@ export function MomentsStrip() {
       })
       .sort((a, b) => Number(b.unseen) - Number(a.unseen) || b.latest - a.latest);
     return entries;
-  }, [moments, profiles, seen, actorId]);
+  }, [moments, profiles, seen, actorId, blocks]);
 
   const me = profileById(profiles, actorId);
   const myMoments = moments.filter((m) => m.user_id === actorId);

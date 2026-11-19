@@ -4,7 +4,7 @@ import Svg, { Path } from "react-native-svg";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { colors, radius, shadow } from "@/constants/theme";
 import { DHAKA_CENTER, type LatLng } from "@/lib/dhaka";
-import { TILE_PROVIDERS, clampZoom, metersPerPixel, project, screenPoint, unproject, viewportTiles } from "@/lib/tiles";
+import { TILE_PROVIDERS, clampZoom, clampZoomFloat, metersPerPixel, project, screenPoint, unproject, viewportTiles } from "@/lib/tiles";
 
 export type MemberMarker = { id: string; location: LatLng; hue: number; name?: string };
 
@@ -62,6 +62,7 @@ export function DhakaMap({
   const live = useRef({ center, zoom });
   useEffect(() => { live.current = { center, zoom }; }, [center, zoom]);
   const drag = useRef<{ start: LatLng; x: number; y: number } | null>(null);
+  const pinch = useRef<{ dist: number; zoom: number; center: LatLng; midX: number; midY: number } | null>(null);
 
   // Fall back to the next tile host if the current one is blocked on this network.
   const [providerIndex, setProviderIndex] = useState(0);
@@ -109,7 +110,37 @@ export function DhakaMap({
 
   function finishDrag() {
     drag.current = null;
+    pinch.current = null;
     if (mode !== "view" && onCenterChange) onCenterChange(live.current.center);
+  }
+
+  function handlePinch(touches: readonly { pageX: number; pageY: number }[]) {
+    if (touches.length < 2 || size.width === 0 || size.height === 0) return;
+    const [a, b] = touches;
+    const dist = Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY));
+    const midX = (a.pageX + b.pageX) / 2;
+    const midY = (a.pageY + b.pageY) / 2;
+    if (!pinch.current) {
+      drag.current = null;
+      pinch.current = { dist, zoom: live.current.zoom, center: live.current.center, midX, midY };
+      return;
+    }
+    const p = pinch.current;
+    const nextZoom = clampZoomFloat(p.zoom + Math.log2(dist / p.dist));
+    // Keep the geography under the first midpoint anchored while the fingers move.
+    const anchorWorld = project(p.center, p.zoom);
+    const anchor = {
+      x: anchorWorld.x + (p.midX - size.width / 2),
+      y: anchorWorld.y + (p.midY - size.height / 2),
+    };
+    const scale = 2 ** (nextZoom - p.zoom);
+    const nextCenter = unproject(
+      anchor.x * scale - (midX - size.width / 2),
+      anchor.y * scale - (midY - size.height / 2),
+      nextZoom,
+    );
+    setZoom(nextZoom);
+    setCenter(nextCenter);
   }
 
   const accuracyRadius = userLocation && userAccuracy
@@ -119,18 +150,31 @@ export function DhakaMap({
   return (
     <View
       ref={wrapRef}
-      style={[styles.wrap, { height }, rounded && { borderRadius: radius.lg, overflow: "hidden" }]}
+      style={[styles.wrap, { height }, rounded && { borderRadius: radius.lg, overflow: "hidden" }, Platform.OS === "web" ? ({ touchAction: "none" } as unknown as object) : null]}
       onStartShouldSetResponder={() => true}
       onMoveShouldSetResponder={() => true}
+      onResponderTerminationRequest={() => false}
       onResponderGrant={(e) => {
+        const touches = e.nativeEvent.touches ?? [];
+        if (touches.length >= 2) {
+          pinch.current = null;
+          handlePinch(touches);
+          return;
+        }
         const { pageX, pageY } = e.nativeEvent;
         drag.current = { start: live.current.center, x: pageX, y: pageY };
       }}
       onResponderMove={(e) => {
+        const touches = e.nativeEvent.touches ?? [];
+        if (touches.length >= 2) {
+          handlePinch(touches);
+          return;
+        }
+        if (pinch.current) pinch.current = null;
         const d = drag.current;
         if (!d) return;
         const { pageX, pageY } = e.nativeEvent;
-        const z = clampZoom(live.current.zoom);
+        const z = clampZoomFloat(live.current.zoom);
         const start = project(d.start, z);
         setCenter(unproject(start.x - (pageX - d.x), start.y - (pageY - d.y), z));
       }}

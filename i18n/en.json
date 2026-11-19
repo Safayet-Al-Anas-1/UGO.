@@ -152,7 +152,10 @@
     "dropHere": "Drop here",
     "book": "Confirm",
     "fillReceiver": "Add receiver name and phone",
-    "selectDestination": "Choose a destination first"
+    "selectDestination": "Choose a destination first",
+    "chooseDestinationFirst": "Pick a destination first — tap a suggestion or the map.",
+    "parcelContactRequired": "Add the receiver's name and phone number.",
+    "chooseDestination": "Choose destination"
   },
   "moments": {
     "yourMoment": "Your moment",
@@ -207,7 +210,17 @@
     "micDenied": "Microphone permission is needed to record voice messages.",
     "recordError": "Could not record audio.",
     "audioCall": "Audio call",
-    "videoCall": "Video call"
+    "videoCall": "Video call",
+    "more": "More options",
+    "block": "Block",
+    "unblock": "Unblock",
+    "blockTitle": "Block {{name}}?",
+    "blockBody": "They won't be able to message you, call you, or start new chats. You can unblock them anytime from Settings.",
+    "blockedBanner": "You blocked {{name}}",
+    "blockedComposer": "Unblock {{name}} to send messages",
+    "blockedCannotMessage": "You can't message this member.",
+    "blockDone": "{{name}} is blocked",
+    "unblockDone": "Contact unblocked"
   },
   "call": {
     "audioTitle": "Audio call",
@@ -229,6 +242,8 @@
   },
   "community": {
     "title": "Community",
+    "forYou": "For you",
+    "latest": "Latest",
     "createPost": "Create post",
     "whatsOnYourMind": "What's on your mind?",
     "publish": "Publish",
@@ -243,6 +258,9 @@
     "replyingTo": "Replying to {{name}}",
     "addPhoto": "Add photo",
     "shared": "Shared to your community",
+    "copied": "Copied to clipboard",
+    "shareFailed": "Could not share this post",
+    "viewImage": "View photo",
     "react": "React",
     "reactions": { "like": "Like", "love": "Love", "haha": "Haha", "wow": "Wow", "sad": "Sad", "angry": "Angry", "smile": "Smile" }
   },
@@ -269,6 +287,9 @@
     "cat_parcel": "Parcel requests",
     "cat_moment": "Moments",
     "cat_post": "Community posts",
+    "blockedAccounts": "Blocked accounts",
+    "noBlockedAccounts": "You haven't blocked anyone.",
+    "blockedHint": "Blocked people can't message you, call you, or start new chats.",
     "on": "On",
     "muted": "Muted"
   },
@@ -319,6 +340,8 @@
     "search": "Search",
     "back": "Back",
     "done": "Done",
+    "previous": "Previous",
+    "next": "Next",
     "optional": "optional",
     "justNow": "just now",
     "minAgo": "{{n}}m ago",

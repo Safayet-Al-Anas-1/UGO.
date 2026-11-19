@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { backend } from "@/lib/backend";
 import type {
   AppNotification,
+  Block,
   CommentLike,
   Conversation,
   Message,
@@ -33,6 +34,7 @@ type DataState = {
   likes: PostLike[];
   comments: PostComment[];
   commentLikes: CommentLike[];
+  blocks: Block[];
   notifications: AppNotification[];
   conversations: ConversationSummary[];
   settings: UserSettings | null;
@@ -56,6 +58,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   likes: [],
   comments: [],
   commentLikes: [],
+  blocks: [],
   notifications: [],
   conversations: [],
   settings: null,
@@ -78,7 +81,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   refresh: async () => {
     const actorId = get().actorId;
     if (!actorId) return;
-    const [profiles, requests, moments, seen, posts, likes, comments, commentLikes, notifications, conversations, settings] = await Promise.all([
+    const [profiles, requests, moments, seen, posts, likes, comments, commentLikes, blocks, notifications, conversations, settings] = await Promise.all([
       backend.listProfiles(),
       backend.listRequests(),
       backend.listMoments(),
@@ -87,11 +90,12 @@ export const useDataStore = create<DataState>((set, get) => ({
       backend.listLikes(),
       backend.listComments(),
       backend.listCommentLikes(),
+      backend.listBlocks(actorId),
       backend.listNotifications(actorId),
       backend.listConversations(actorId),
       backend.getSettings(actorId),
     ]);
-    set({ profiles, requests, moments, seenMomentIds: seen, posts, likes, comments, commentLikes, notifications, conversations, settings });
+    set({ profiles, requests, moments, seenMomentIds: seen, posts, likes, comments, commentLikes, blocks, notifications, conversations, settings });
   },
 
   markCommunitySeen: () => {
@@ -104,6 +108,21 @@ export const useDataStore = create<DataState>((set, get) => ({
 
 export const profileById = (profiles: Profile[], id: string | null | undefined): Profile | null =>
   profiles.find((p) => p.id === id) ?? null;
+
+/** Everyone hidden from the current user's feed, search and notifications (either direction). */
+export function blockedUserIds(blocks: Block[], actorId: string | null | undefined): Set<string> {
+  const ids = new Set<string>();
+  if (!actorId) return ids;
+  for (const b of blocks) {
+    if (b.blocker_id === actorId) ids.add(b.blocked_id);
+    else if (b.blocked_id === actorId) ids.add(b.blocker_id);
+  }
+  return ids;
+}
+
+/** True only when the current user did the blocking (drives unblock UI). */
+export const iBlocked = (blocks: Block[], actorId: string | null | undefined, otherId: string | null | undefined): boolean =>
+  !!actorId && !!otherId && blocks.some((b) => b.blocker_id === actorId && b.blocked_id === otherId);
 
 export const unreadNotificationCount = (notifications: AppNotification[]): number =>
   notifications.filter((n) => !n.read).length;

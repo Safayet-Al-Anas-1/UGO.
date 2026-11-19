@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { View, Text, StyleSheet, FlatList, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -7,19 +7,88 @@ import { MomentsStrip } from "@/features/moments/MomentsStrip";
 import { PostCard } from "@/features/community/PostCard";
 import { EmptyState } from "@/components/ui";
 import { Logo } from "@/components/Logo";
-import { colors, spacing, shadow } from "@/constants/theme";
+import { colors, radius, spacing, shadow } from "@/constants/theme";
 import { useT } from "@/i18n";
-import { useDataStore } from "@/stores/dataStore";
+import { buildEngagement, rankForYou, rankLatest } from "@/lib/recommend";
+import type { Post } from "@/lib/types";
+import { useAuthStore } from "@/stores/authStore";
+import { useDataStore, blockedUserIds } from "@/stores/dataStore";
+import { useInterestStore } from "@/stores/interestStore";
+
+type FeedTab = "foryou" | "latest";
+
+const VIEWABILITY = { itemVisiblePercentThreshold: 50, minimumViewTime: 800 };
+const DWELL_MIN_MS = 8000;
 
 export default function Community() {
   const t = useT();
   const router = useRouter();
+  const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const posts = useDataStore((s) => s.posts);
+  const likes = useDataStore((s) => s.likes);
+  const comments = useDataStore((s) => s.comments);
+  const blocks = useDataStore((s) => s.blocks);
   const markSeen = useDataStore((s) => s.markCommunitySeen);
+  const interest = useInterestStore((s) => s.profile);
+  const loadInterest = useInterestStore((s) => s.load);
+  const [tab, setTab] = useState<FeedTab>("foryou");
+
+  useEffect(() => {
+    if (actorId) void loadInterest(actorId);
+  }, [actorId, loadInterest]);
 
   useEffect(() => {
     markSeen();
   }, [markSeen, posts.length]);
+
+  const visible = useMemo(() => {
+    const hidden = blockedUserIds(blocks, actorId);
+    return posts.filter((p) => !hidden.has(p.user_id));
+  }, [posts, blocks, actorId]);
+
+  const engagement = useMemo(() => buildEngagement(likes, comments), [likes, comments]);
+
+  const feed = useMemo(
+    () => (tab === "latest" ? rankLatest(visible) : rankForYou(visible, interest, engagement)),
+    [tab, visible, interest, engagement],
+  );
+
+  // Dwell tracking: when a post leaves the viewport, feed its screen time into
+  // the interest profile so long reads teach the feed what this user likes.
+  const feedRef = useRef<Post[]>(feed);
+  useEffect(() => {
+    feedRef.current = feed;
+  }, [feed]);
+
+  const shownAt = useRef(new Map<string, number>());
+
+  const flush = useCallback((id: string) => {
+    const start = shownAt.current.get(id);
+    if (start == null) return;
+    shownAt.current.delete(id);
+    const ms = Date.now() - start;
+    if (ms < DWELL_MIN_MS) return;
+    const post = feedRef.current.find((p) => p.id === id);
+    if (post) useInterestStore.getState().recordDwell(post, ms);
+  }, []);
+
+  const flushAll = useCallback(() => {
+    for (const id of [...shownAt.current.keys()]) flush(id);
+  }, [flush]);
+
+  useEffect(() => () => flushAll(), [flushAll]);
+
+  const [onViewableItemsChanged] = useState(
+    () =>
+      ({ viewableItems }: { viewableItems: { item: Post }[] }) => {
+        const now = Date.now();
+        const visibleIds = new Set(viewableItems.map((v) => v.item.id));
+        for (const id of [...shownAt.current.keys()]) if (!visibleIds.has(id)) flush(id);
+        for (const id of visibleIds) if (!shownAt.current.has(id)) shownAt.current.set(id, now);
+      },
+  );
+
+  const [viewabilityConfig] = useState(VIEWABILITY);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -28,16 +97,39 @@ export default function Community() {
         <Text style={styles.title}>{t("community.title")}</Text>
         <View style={{ width: 40 }} />
       </View>
-      <ScrollView contentContainerStyle={styles.body} stickyHeaderIndices={[0]}>
-        <View style={styles.stickyStrip}><MomentsStrip /></View>
-        <View style={styles.feed}>
-          {posts.length === 0 ? (
-            <EmptyState icon="people-outline" title={t("community.empty")} />
-          ) : (
-            posts.map((p) => <PostCard key={p.id} post={p} />)
-          )}
-        </View>
-      </ScrollView>
+
+      <View style={styles.tabs}>
+        {(["foryou", "latest"] as const).map((key) => (
+          <Pressable
+            key={key}
+            onPress={() => setTab(key)}
+            style={[styles.tab, tab === key && styles.tabActive]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === key }}
+          >
+            <Ionicons
+              name={key === "foryou" ? "sparkles" : "time-outline"}
+              size={16}
+              color={tab === key ? colors.white : colors.textMuted}
+            />
+            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>
+              {key === "foryou" ? t("community.forYou") : t("community.latest")}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <FlatList
+        data={feed}
+        keyExtractor={(p) => p.id}
+        renderItem={({ item }) => <PostCard post={item} />}
+        ListHeaderComponent={<View style={styles.strip}><MomentsStrip /></View>}
+        ListEmptyComponent={<EmptyState icon="people-outline" title={t("community.empty")} />}
+        contentContainerStyle={styles.body}
+        ListFooterComponent={<View style={{ height: 96 }} />}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+      />
 
       <Pressable style={styles.fab} onPress={() => router.push("/create-post")} accessibilityRole="button" accessibilityLabel={t("community.createPost")}>
         <Ionicons name="add" size={30} color={colors.navy} />
@@ -50,8 +142,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   appbar: { height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { fontSize: 18, fontWeight: "800", color: colors.text },
-  body: { paddingBottom: 96 },
-  stickyStrip: { backgroundColor: colors.background },
-  feed: { padding: spacing.lg, gap: spacing.md },
+  tabs: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  tab: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 7, borderRadius: radius.full, backgroundColor: colors.surfaceAlt },
+  tabActive: { backgroundColor: colors.primary },
+  tabText: { fontSize: 13, fontWeight: "800", color: colors.textMuted },
+  tabTextActive: { color: colors.white },
+  strip: { marginHorizontal: -spacing.lg, marginTop: -spacing.lg, marginBottom: spacing.lg },
+  body: { padding: spacing.lg, gap: spacing.md },
   fab: { position: "absolute", right: 20, bottom: 24, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", ...shadow.float },
 });
