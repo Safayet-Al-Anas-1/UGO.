@@ -80,6 +80,7 @@ export type Moment = {
   caption: string | null;
   created_at: string;
   expires_at: string;
+  edited_at?: string | null;
 };
 export type MomentView = { moment_id: string; viewer_id: string; viewed_at: string };
 
@@ -90,6 +91,7 @@ export type Post = {
   text: string;
   image_paths: string[];
   created_at: string;
+  edited_at?: string | null;
 };
 export type ReactionType = "like" | "love" | "haha" | "wow" | "sad" | "angry" | "smile";
 export type PostLike = { post_id: string; user_id: string; type: ReactionType };

@@ -108,6 +108,10 @@ export default function Home() {
         </View>
       </ScrollView>
 
+      <Pressable style={styles.fab} onPress={() => router.push("/create-post")} accessibilityRole="button" accessibilityLabel={t("community.createPost")}>
+        <Ionicons name="add" size={30} color={colors.navy} />
+      </Pressable>
+
       <BookingSheet visible={booking} onClose={() => setBooking(false)} userLocation={location} initialService={service} initialDestination={initialDestination} />
     </SafeAreaView>
   );
@@ -131,4 +135,5 @@ const styles = StyleSheet.create({
   quickText: { flex: 1, fontSize: 16, fontWeight: "800" },
   demoBanner: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.md },
   demoText: { flex: 1, fontSize: 12, color: colors.primaryDark, fontWeight: "600", lineHeight: 17 },
+  fab: { position: "absolute", right: 20, bottom: 24, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", ...shadow.float },
 });

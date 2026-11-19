@@ -2,8 +2,9 @@ import React, { useRef, useState } from "react";
 import { Modal, View, Text, Pressable, Image, StyleSheet, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { colors, spacing } from "@/constants/theme";
+import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
+import { saveImageToDevice } from "@/lib/saveMedia";
 
 type Props = {
   visible: boolean;
@@ -36,6 +37,8 @@ export function ImageLightbox({ visible, images, index = 0, onClose }: Props) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragY, setDragY] = useState(0);
+  const [saveNotice, setSaveNotice] = useState<{ text: string; tone: "success" | "danger" } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const lastTap = useRef(0);
 
@@ -73,6 +76,19 @@ export function ImageLightbox({ visible, images, index = 0, onClose }: Props) {
   function toggleZoom() {
     if (scale > 1) resetZoom();
     else setScale(DOUBLE_ZOOM);
+  }
+
+  async function saveCurrent() {
+    const outcome = await saveImageToDevice(images[clamp(current, 0, images.length - 1)]);
+    setSaveNotice(
+      outcome === "saved"
+        ? { text: t("common.photoSaved"), tone: "success" }
+        : outcome === "denied"
+          ? { text: t("common.permissionNeeded"), tone: "danger" }
+          : { text: t("common.saveFailed"), tone: "danger" },
+    );
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setSaveNotice(null), 2600);
   }
 
   function onGrant(px: number, py: number, touches: readonly { pageX: number; pageY: number }[]) {
@@ -184,8 +200,21 @@ export function ImageLightbox({ visible, images, index = 0, onClose }: Props) {
             {images.length > 1 ? (
               <Text style={styles.counter}>{current + 1} / {images.length}</Text>
             ) : <View />}
-            <View style={styles.circleBtn} />
+            <Pressable onPress={() => void saveCurrent()} style={styles.circleBtn} accessibilityRole="button" accessibilityLabel={t("common.savePhoto")}>
+              <Ionicons name="download-outline" size={24} color={colors.white} />
+            </Pressable>
           </View>
+
+          {saveNotice ? (
+            <View style={[styles.notice, saveNotice.tone === "danger" && styles.noticeDanger]} pointerEvents="none">
+              <Ionicons
+                name={saveNotice.tone === "success" ? "checkmark-circle" : "alert-circle"}
+                size={18}
+                color={saveNotice.tone === "success" ? colors.success : colors.danger}
+              />
+              <Text style={styles.noticeText}>{saveNotice.text}</Text>
+            </View>
+          ) : null}
 
           <View
             style={styles.stage}
@@ -259,6 +288,9 @@ const styles = StyleSheet.create({
   counter: { color: colors.white, fontSize: 15, fontWeight: "700" },
   circleBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
   disabled: { opacity: 0.3 },
+  notice: { position: "absolute", top: 64, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.white, borderRadius: radius.full, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, zIndex: 30 },
+  noticeDanger: { backgroundColor: colors.dangerSoft },
+  noticeText: { fontSize: 13, fontWeight: "700", color: colors.text },
   stage: { flex: 1, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   image: { width: "100%", height: "100%" },
   footer: { height: 72, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.xl },

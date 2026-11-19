@@ -33,8 +33,8 @@ git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-
 
 - [ ] `npm run typecheck` passes.
 - [ ] `npm run lint` passes.
-- [ ] `npm test` passes (71 checks: pricing 6, tiles 15, search 7, acceptance 23,
-  blocking 5, recommendations 15).
+- [ ] `npm test` passes (79 checks: pricing 6, tiles 15, search 7, acceptance 23,
+  blocking 5, recommendations 15, email 8).
 - [ ] `npm run export:web` succeeds.
 - [ ] I clicked through the golden paths in a browser: login → request → accept →
   chat → search → post → open comments sheet → open photo viewer → block and
@@ -45,7 +45,7 @@ git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-
 - [ ] `app.json` version was increased for a store release.
 - [ ] Real icons/splash are in place (not the 1×1 placeholders).
 - [ ] Permission text still matches what the app actually does (camera, photos,
-  location).
+  location, microphone, saving photos to the gallery).
 - [ ] Signing keystores are backed up privately (losing them blocks store updates).
 
 ### Keys

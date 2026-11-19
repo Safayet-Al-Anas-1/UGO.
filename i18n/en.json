@@ -14,7 +14,14 @@
     "logout": "Log out",
     "demoHint": "Demo mode: use code 123456",
     "demoAccounts": "Quick demo accounts",
-    "continueAs": "Continue as {{name}}"
+    "continueAs": "Continue as {{name}}",
+    "invalidEmail": "Enter a valid email address, e.g. name@ulab.edu.bd",
+    "noMailbox": "That email domain can't receive mail — check for a typo.",
+    "resend": "Resend code",
+    "resent": "New code sent",
+    "codeSentTo": "Code sent to {{email}}",
+    "resendIn": "Resend in {{s}}s",
+    "checkSpam": "Nothing in your inbox? Check spam, then resend."
   },
   "onboarding": {
     "next": "Next",
@@ -174,7 +181,17 @@
     "noMoments": "No moments yet — share yours!",
     "writeSomething": "Write something…",
     "camera": "Camera",
-    "gallery": "Gallery"
+    "gallery": "Gallery",
+    "fitFill": "Fill screen",
+    "fitContain": "Full picture",
+    "menu": "Moment options",
+    "editMoment": "Edit moment",
+    "deleteMoment": "Delete moment",
+    "momentUpdated": "Moment updated",
+    "momentDeleted": "Moment deleted",
+    "editText": "Moment text",
+    "editCaption": "Caption",
+    "deleteConfirm": "Delete this moment? It disappears from everyone's stories and can't be restored."
   },
   "chat": {
     "title": "Chat",
@@ -202,7 +219,13 @@
     "file": "File",
     "crop": "Crop",
     "cropTitle": "Crop photo",
-    "cropHint": "Drag the frame to choose the square area to send.",
+    "cropFree": "Original",
+    "cropSquare": "1:1",
+    "cropPortrait": "4:5",
+    "cropWide": "16:9",
+    "cropHint": "Drag the photo, pinch with two fingers or use − / + to zoom.",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
     "applyCrop": "Apply",
     "voiceMessage": "Voice message",
     "recording": "Recording…",
@@ -262,6 +285,11 @@
     "shareFailed": "Could not share this post",
     "viewImage": "View photo",
     "react": "React",
+    "editPost": "Edit post",
+    "deletePost": "Delete post",
+    "postUpdated": "Post updated",
+    "postDeleted": "Post deleted",
+    "deleteConfirm": "Delete this post? Its likes and comments are removed too. This can't be undone.",
     "reactions": { "like": "Like", "love": "Love", "haha": "Haha", "wow": "Wow", "sad": "Sad", "angry": "Angry", "smile": "Smile" }
   },
   "notifications": {
@@ -347,6 +375,13 @@
     "minAgo": "{{n}}m ago",
     "hrAgo": "{{n}}h ago",
     "approxLocation": "Using an approximate Dhaka location",
-    "gpsOn": "Live location on"
+    "gpsOn": "Live location on",
+    "edit": "Edit",
+    "delete": "Delete",
+    "savePhoto": "Save photo",
+    "photoSaved": "Photo saved",
+    "saveFailed": "Could not save this photo",
+    "permissionNeeded": "Allow gallery access to save photos",
+    "edited": "Edited"
   }
 }

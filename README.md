@@ -18,8 +18,10 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   same data). Unseen-first ordering, gradient/grey rings, and a full-screen viewer with
   segmented progress, tap/hold/swipe gestures, auto-advance (5s photo / up to 15s video),
   replies & reactions, per-viewer seen state, and a viewer list for the owner.
-  Create from camera/gallery (photo, short video, or text + background) with a caption;
-  media is compressed and Moments expire after 24h.
+  Photos can fill the screen or show whole against a dulled, blurred backdrop; you can
+  save any story photo to the device. The owner can edit the text/caption or delete a
+  story after posting. Create from camera/gallery (photo, short video, or text +
+  background) with a caption; media is compressed and Moments expire after 24h.
 - **Ride Share** — a full-screen Dhaka map (pan/zoom, locate-me, live member markers,
   route polyline). Book a **Bike**, **Car**, or **Parcel** with pickup (current location,
   editable by search or drag-pin) and a Dhaka-only destination autocomplete. Live
@@ -39,15 +41,16 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   exact item. Each category can be muted in Settings.
 - **Chat** — conversation list with last message / time / unread; a 1:1 thread is
   auto-created between requester and acceptor on acceptance. Text, photo, video, file,
-  and voice messages; edit & delete; typing indicators; read receipts; audio/video call
+  and voice messages; edit & delete; photos are cropped before sending with pinch zoom
+  and free / 1:1 / 4:5 / 16:9 frames; typing indicators; read receipts; audio/video call
   UI; and Messenger-style **blocking** (confirm sheet, blocked banner + composer,
   unblock from the banner or Settings → Blocked accounts). Blocked pairs can't message
   or start chats either way, and blocked people are hidden from the feed, comments,
   Moments, notifications, and search.
 - **Community** — the Moments strip plus a post feed (text + images) with reactions,
   a full-screen comments sheet (threaded replies + per-comment reactions), a
-  full-screen photo viewer (pinch/double-tap zoom, swipe between images), share,
-  and a floating "+" to create a post.
+  full-screen photo viewer (pinch/double-tap zoom, swipe between images, save to
+  device), share, and edit/delete on your own posts after publishing.
 - **For you feed** — a second feed tab ranks posts by freshness, learned topics and
   authors, and community engagement. Liking, commenting, sharing, watching a post for
   a full minute, or finishing a Moment teaches the on-device profile more of what you
@@ -56,7 +59,8 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   search places (Google Places when a key is set, OpenStreetMap otherwise) from the home
   app bar; a selected place becomes your ride destination.
 - **Home** — app bar (logo + bell), Moments strip, quick actions (Request Ride /
-  Send Parcel), the live open-request feed, and latest community posts.
+  Send Parcel), a floating "+" to compose a post, the live open-request feed, and
+  latest community posts.
 - **English + বাংলা** — full i18n, switchable in Settings.
 - **Accessible** — labelled controls, readable contrast, and ≥44px touch targets.
 
@@ -83,6 +87,13 @@ login screen:
 | Rafi Hasan | `rafi@ulab.demo` | Yamaha FZ · Blue |
 | Nusrat Jahan | `nusrat@ulab.demo` | Toyota Aqua · White |
 | Tanvir Ahmed | `tanvir@ulab.demo` | Suzuki Gixxer · Black |
+
+**Email sign-in:** the address format is checked first, and in live mode the app asks
+Google DNS whether that domain publishes mail records — a deleted or nonexistent domain
+is rejected before any code is sent. That is a domain sanity check, not proof a mailbox
+exists: no app can read your inbox. The 6-digit code that arrives is the actual proof
+you own the address (Supabase Auth sends it; configure SMTP in Supabase for reliable
+delivery instead of the rate-limited default).
 
 **Try the full loop:** sign in as Rafi and request a ride → switch to Nusrat and accept
 it from the open feed → Rafi gets a notification and sees Nusrat's card + live location,
@@ -165,7 +176,8 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # jest — 71 tests (backend, pricing, search, tiles, blocking, recommendations)
+npm test            # jest — 79 tests (backend, pricing, search, tiles, blocking,
+                    #        recommendations, email validation)
 npm run export:web  # static web build → dist/
 ```
 
@@ -173,8 +185,8 @@ The test suite covers backend fan-out (excludes actor, respects mutes), atomic
 first-accept-wins, taken-only-requester notifications, auto-conversation creation,
 parcel lifecycle, request expiry, fares, Moment seen/expiry, posts, chat read
 receipts (including idempotence), people/place search, map tile math, two-way
-blocking, and the recommendation model (topic extraction, learning loop, dwell,
-ranking).
+blocking, email format/domain checks, and the recommendation model (topic
+extraction, learning loop, dwell, ranking).
 
 ---
 

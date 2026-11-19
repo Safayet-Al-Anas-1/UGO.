@@ -7,9 +7,11 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useVideoPlayer, VideoView } from "expo-video";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Avatar } from "@/components/Avatar";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
+import { saveImageToDevice } from "@/lib/saveMedia";
 import { displayName, type Moment, type Profile } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { APP_CONFIG } from "@/config/app.config";
@@ -21,7 +23,7 @@ import { toast } from "@/stores/toastStore";
 
 const REACTIONS = ["❤️", "😂", "👍", "🔥", "😮"];
 
-function VideoMoment({ uri, paused, onEnded }: { uri: string; paused: boolean; onEnded: () => void }) {
+function VideoMoment({ uri, paused, fit, onEnded }: { uri: string; paused: boolean; fit: "cover" | "contain"; onEnded: () => void }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = false;
     p.play();
@@ -34,7 +36,7 @@ function VideoMoment({ uri, paused, onEnded }: { uri: string; paused: boolean; o
     const sub = player.addListener("playToEnd", onEnded);
     return () => sub.remove();
   }, [player, onEnded]);
-  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />;
+  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit={fit} nativeControls={false} />;
 }
 
 export function MomentViewerHost() {
@@ -94,6 +96,15 @@ function Viewer() {
   const [showViewers, setShowViewers] = useState(false);
   const [viewers, setViewers] = useState<{ profile: Profile | null; at: string }[]>([]);
   const [sending, setSending] = useState(false);
+  const [fitMode, setFitMode] = useState<"fill" | "fit">("fill");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState("");
+  const [editCaption, setEditCaption] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<{ text: string; tone: "success" | "danger" } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const current = playlist[index] ?? null;
   const currentId = current?.id ?? null;
@@ -139,8 +150,10 @@ function Viewer() {
   }, [currentId, isOwner, actorId]);
 
   // Auto-advance timer driven by elapsed time so pausing preserves position.
+  // It also freezes while an owner overlay is open so edit/delete can't hit
+  // a moment that auto-advanced underneath the sheet.
   useEffect(() => {
-    if (paused || !currentId) return;
+    if (paused || menuOpen || editing || confirmDelete || showViewers || !currentId) return;
     const start = Date.now() - getProgress() * duration * 1000;
     const id = setInterval(() => {
       const p = Math.min(1, (Date.now() - start) / 1000 / duration);
@@ -152,7 +165,7 @@ function Viewer() {
       }
     }, 50);
     return () => clearInterval(id);
-  }, [paused, currentId, duration, next, getProgress, current, isOwner, actorId]);
+  }, [paused, menuOpen, editing, confirmDelete, showViewers, currentId, duration, next, getProgress, current, isOwner, actorId]);
 
   // Gesture state lives in a ref; handlers reach it through deferred callbacks only.
   const gesture = useRef({ x: 0, y: 0, time: 0, moved: false });
@@ -211,6 +224,57 @@ function Viewer() {
     }
   }
 
+  function openEdit() {
+    if (!current) return;
+    setMenuOpen(false);
+    setEditText(current.text ?? "");
+    setEditCaption(current.caption ?? "");
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    if (!current || !actorId || saving) return;
+    if (current.media === "text" && !editText.trim()) return;
+    setSaving(true);
+    try {
+      const ok = await backend.updateMoment(actorId, current.id, {
+        text: current.media === "text" ? editText.trim() : current.text,
+        caption: editCaption.trim() || null,
+      });
+      if (ok) toast(t("moments.momentUpdated"), "success");
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeMoment() {
+    if (!current || !actorId || saving) return;
+    setSaving(true);
+    try {
+      const ok = await backend.deleteMoment(actorId, current.id);
+      if (ok) toast(t("moments.momentDeleted"), "success");
+      setConfirmDelete(false);
+      close();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function savePhoto() {
+    if (!current?.media_path) return;
+    const outcome = await saveImageToDevice(current.media_path);
+    setSaveNotice(
+      outcome === "saved"
+        ? { text: t("common.photoSaved"), tone: "success" }
+        : outcome === "denied"
+          ? { text: t("common.permissionNeeded"), tone: "danger" }
+          : { text: t("common.saveFailed"), tone: "danger" },
+    );
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setSaveNotice(null), 2600);
+  }
+
   if (!current) {
     return (
       <View style={[styles.root, { alignItems: "center", justifyContent: "center" }]}>
@@ -226,9 +290,22 @@ function Viewer() {
     <View style={styles.root} {...pan.panHandlers}>
       {/* Media layer */}
       {current.media === "photo" && current.media_path ? (
-        <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <View style={StyleSheet.absoluteFill}>
+          {fitMode === "fit" ? (
+            <>
+              <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={26} />
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(6,10,20,0.55)" }]} />
+              <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+            </>
+          ) : (
+            <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          )}
+        </View>
       ) : current.media === "video" && current.media_path ? (
-        <VideoMoment uri={current.media_path} paused={paused} onEnded={next} />
+        <View style={StyleSheet.absoluteFill}>
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.navy }]} />
+          <VideoMoment uri={current.media_path} paused={paused} fit={fitMode === "fit" ? "contain" : "cover"} onEnded={next} />
+        </View>
       ) : (
         <LinearGradient colors={[bg, shade(bg)]} style={[StyleSheet.absoluteFill, styles.textLayer]}>
           <Text style={styles.textMoment}>{current.text}</Text>
@@ -251,18 +328,49 @@ function Viewer() {
         <Avatar profile={owner} size={40} />
         <View style={{ flex: 1 }}>
           <Text style={styles.ownerName}>{displayName(owner)}{isOwner ? " · " + t("moments.yourMoment") : ""}</Text>
-          <Text style={styles.time}>{timeAgo(current.created_at, t)}</Text>
+          <Text style={styles.time}>{timeAgo(current.created_at, t)}{current.edited_at ? ` · ${t("common.edited")}` : ""}</Text>
         </View>
-        {isOwner ? (
-          <Pressable onPress={openViewers} style={styles.viewersBtn} accessibilityRole="button">
-            <Ionicons name="eye-outline" size={18} color={colors.white} />
-            <Text style={styles.viewersText}>{t("moments.seenBy")}</Text>
+        {current.media !== "text" ? (
+          <Pressable
+            onPress={() => setFitMode((m) => (m === "fill" ? "fit" : "fill"))}
+            style={styles.headerBtn}
+            accessibilityRole="button"
+            accessibilityLabel={fitMode === "fill" ? t("moments.fitContain") : t("moments.fitFill")}
+          >
+            <Ionicons name={fitMode === "fill" ? "contract-outline" : "expand-outline"} size={18} color={colors.white} />
           </Pressable>
+        ) : null}
+        {current.media === "photo" && current.media_path ? (
+          <Pressable onPress={() => void savePhoto()} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={t("common.savePhoto")}>
+            <Ionicons name="download-outline" size={18} color={colors.white} />
+          </Pressable>
+        ) : null}
+        {isOwner ? (
+          <>
+            <Pressable onPress={openViewers} style={styles.viewersBtn} accessibilityRole="button">
+              <Ionicons name="eye-outline" size={18} color={colors.white} />
+              <Text style={styles.viewersText}>{t("moments.seenBy")}</Text>
+            </Pressable>
+            <Pressable onPress={() => setMenuOpen(true)} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={t("moments.menu")}>
+              <Ionicons name="ellipsis-horizontal" size={18} color={colors.white} />
+            </Pressable>
+          </>
         ) : null}
         <Pressable onPress={close} accessibilityLabel={t("common.close")} style={styles.closeBtn}>
           <Ionicons name="close" size={26} color={colors.white} />
         </Pressable>
       </View>
+
+      {saveNotice ? (
+        <View style={[styles.notice, saveNotice.tone === "danger" && styles.noticeDanger]} pointerEvents="none">
+          <Ionicons
+            name={saveNotice.tone === "success" ? "checkmark-circle" : "alert-circle"}
+            size={18}
+            color={saveNotice.tone === "success" ? colors.success : colors.danger}
+          />
+          <Text style={styles.noticeText}>{saveNotice.text}</Text>
+        </View>
+      ) : null}
 
       {/* Caption */}
       {current.caption ? (
@@ -318,6 +426,84 @@ function Viewer() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Owner menu */}
+      <Modal visible={menuOpen} transparent animationType="slide" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable style={styles.sheetScrim} onPress={() => setMenuOpen(false)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{t("moments.menu")}</Text>
+            <Pressable style={styles.sheetItem} onPress={openEdit} accessibilityRole="button">
+              <Ionicons name="create-outline" size={20} color={colors.text} />
+              <Text style={styles.sheetItemText}>{t("moments.editMoment")}</Text>
+            </Pressable>
+            <Pressable style={styles.sheetItem} onPress={() => { setMenuOpen(false); setConfirmDelete(true); }} accessibilityRole="button">
+              <Ionicons name="trash-outline" size={20} color={colors.danger} />
+              <Text style={[styles.sheetItemText, { color: colors.danger }]}>{t("moments.deleteMoment")}</Text>
+            </Pressable>
+            <Pressable style={[styles.sheetItem, styles.sheetCancelItem]} onPress={() => setMenuOpen(false)} accessibilityRole="button">
+              <Text style={[styles.sheetItemText, { color: colors.textMuted }]}>{t("common.cancel")}</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Edit moment */}
+      <Modal visible={editing} transparent animationType="fade" onRequestClose={() => setEditing(false)}>
+        <View style={styles.editScrim}>
+          <View style={styles.editCard}>
+            <Text style={styles.sheetTitle}>{t("moments.editMoment")}</Text>
+            {current.media === "text" ? (
+              <>
+                <Text style={styles.editLabel}>{t("moments.editText")}</Text>
+                <TextInput
+                  value={editText}
+                  onChangeText={setEditText}
+                  multiline
+                  maxLength={200}
+                  placeholder={t("moments.writeSomething")}
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.editInput}
+                />
+              </>
+            ) : null}
+            <Text style={styles.editLabel}>{t("moments.editCaption")}</Text>
+            <TextInput
+              value={editCaption}
+              onChangeText={setEditCaption}
+              maxLength={140}
+              placeholder={t("moments.addCaption")}
+              placeholderTextColor={colors.textMuted}
+              style={[styles.editInput, styles.editInputSingle]}
+            />
+            <View style={styles.editActions}>
+              <Pressable style={styles.editCancel} onPress={() => setEditing(false)} disabled={saving} accessibilityRole="button">
+                <Text style={styles.editCancelText}>{t("common.cancel")}</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.editSave, ((current.media === "text" && !editText.trim()) || saving) && styles.editDisabled]}
+                onPress={() => void saveEdit()}
+                disabled={(current.media === "text" && !editText.trim()) || saving}
+                accessibilityRole="button"
+              >
+                <Text style={styles.editSaveText}>{saving ? t("common.loading") : t("common.save")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <ConfirmModal
+        visible={confirmDelete}
+        title={t("moments.deleteMoment")}
+        message={t("moments.deleteConfirm")}
+        confirmLabel={t("common.delete")}
+        cancelLabel={t("common.cancel")}
+        danger
+        busy={saving}
+        onConfirm={() => void removeMoment()}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </View>
   );
 }
@@ -361,4 +547,26 @@ const styles = StyleSheet.create({
   viewerRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
   viewerName: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.text },
   viewerTime: { fontSize: 12, color: colors.textMuted },
+  headerBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
+  notice: { position: "absolute", top: 82, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.white, borderRadius: radius.full, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, zIndex: 30 },
+  noticeDanger: { backgroundColor: colors.dangerSoft },
+  noticeText: { fontSize: 13, fontWeight: "700", color: colors.text },
+  sheetItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md },
+  sheetItemText: { fontSize: 16, fontWeight: "700", color: colors.text },
+  sheetCancelItem: { marginTop: spacing.sm, backgroundColor: colors.surfaceAlt, justifyContent: "center" },
+  editScrim: { flex: 1, backgroundColor: colors.scrim, alignItems: "center", justifyContent: "center", padding: spacing.xl },
+  editCard: { width: "100%", maxWidth: 440, backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.xl, gap: spacing.sm },
+  editLabel: { fontSize: 13, fontWeight: "700", color: colors.text, marginTop: spacing.xs },
+  editInput: {
+    minHeight: 100, maxHeight: 200, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    backgroundColor: colors.surfaceAlt, paddingHorizontal: spacing.lg, paddingVertical: spacing.md,
+    fontSize: 16, color: colors.text, textAlignVertical: "top", lineHeight: 22,
+  },
+  editInputSingle: { minHeight: 48 },
+  editActions: { flexDirection: "row", gap: spacing.md, marginTop: spacing.sm },
+  editCancel: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.surfaceAlt, alignItems: "center", justifyContent: "center" },
+  editCancelText: { color: colors.text, fontWeight: "700", fontSize: 15 },
+  editSave: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  editSaveText: { color: colors.white, fontWeight: "800", fontSize: 15 },
+  editDisabled: { opacity: 0.5 },
 });

@@ -240,11 +240,16 @@ the main tabs.
 
 **`app/(auth)/login.tsx`** — The login screen.
 *Why:* Accounts must be tied to a real email.
-*How:* You type an email; the app asks the database to send a one-time code
-(OTP). It then moves to the code screen. In **demo mode** there is no real email
-server, so the screen instead offers four one-tap demo students (Ayesha, Rafi,
-Nusrat, Tanvir). Tapping one signs you in instantly. This is also where the
-"@ulab.edu.bd encouraged, not required" rule is visible.
+*How:* You type an email; the app checks its shape, and in live mode asks Google
+DNS whether that domain publishes mail records, so a deleted or nonexistent
+domain gets "that domain can't receive mail — check for a typo" before a code is
+sent. It cannot check whether one particular **mailbox** exists: no app can read
+someone's inbox, and probing mail servers is unreliable and abusive. The proof is
+the 6-digit code that arrives in that inbox. After sending, the app moves to the
+code screen. In **demo mode** there is no real email server, so the screen instead
+offers four one-tap demo students (Ayesha, Rafi, Nusrat, Tanvir). Tapping one
+signs you in instantly. This is also where the "@ulab.edu.bd encouraged, not
+required" rule is visible.
 
 **`app/(auth)/otp.tsx`** — The six-digit code screen.
 *Why:* Typing a code proves you own the email.
@@ -276,10 +281,11 @@ messages and the number of new community items since you last looked.
 *Why:* A dashboard that shows what matters right now.
 *How:* Top bar with the logo, a search icon and a bell (with an unread count).
 Then the Moments strip, two big quick-action cards (**Request Ride** and
-**Send Parcel**), the list of open requests, and the newest community posts. If
-you picked a place in global search, Home notices it, opens the booking sheet
-with that destination already filled in, and then clears the hand-off so it
-happens only once.
+**Send Parcel**), the list of open requests, and the newest community posts. A
+floating **"+"** button lets anyone start a post from Home without visiting the
+Community tab. If you picked a place in global search, Home notices it, opens the
+booking sheet with that destination already filled in, and then clears the
+hand-off so it happens only once.
 
 **`app/(tabs)/rideshare.tsx`** — The map hub.
 *Why:* Ride sharing is visual — people want to see where things are.
@@ -448,12 +454,21 @@ appear on nearly every screen.
 *Why:* Tapping a picture should fill the screen, like Messenger or Instagram.
 *How:* A black overlay with the photo centred; pinch or double-tap to zoom, drag
 to pan, swipe left/right between pictures, swipe down to close, an image counter,
-and arrows for mouse users.
+arrows for mouse users, and a **save** button that downloads the photo (web) or
+writes it to the phone's "Ugo!" album (native). Because a full-screen modal paints
+above the app-wide toast on web, save results appear as a pill inside the viewer.
 
 **`components/chat/ImageCropper.tsx`** — Crop a picture before sending.
-*Why:* Photos straight from a camera are the wrong shape and huge.
-*How:* Opens a full-screen crop view with pinch/drag-style controls, then uses the
-image-manipulator library to save a smaller, cropped copy.
+*Why:* Photos straight from a camera are the wrong shape and huge, and a fixed
+square lock hides most of a tall photo.
+*How:* Opens a full-screen crop view. Four frame presets — **Original** (the photo's
+own shape), **1:1**, **4:5** and **16:9** — and the picture can be dragged and
+pinched by two fingers or zoomed with − / + (up to 4×) inside the frame. The frame
+itself stays put while the image moves under it, so any subject can be centred, and
+panning is clamped so the frame never shows empty space. Apply maps the frame back
+to source pixels and uses the image-manipulator library to save a smaller cropped
+copy (long edge capped at 1080px, JPEG 0.8). The preview height is measured from
+the free space so the controls never overlap on short windows.
 
 **`components/chat/MediaBubble.tsx`** — Voice, video and file messages.
 *Why:* A chat is not only text.
@@ -477,8 +492,10 @@ more than one screen. Folders group them by feature.
 *How:* Shows the author, time, text and images. Below it, a reaction bar (👍 like,
 ❤️ love, 😆 haha, 😮 wow, 😢 sad, 😡 angry, plus the app's smile icon). Tapping
 a picture opens the full-screen photo viewer. Tapping Comment opens the comments
-sheet (see below). It also shows a share action and a "…" menu for delete on your
-own post. Every reaction or share also teaches the "For you" feed what you like.
+sheet (see below). It also shows a share action and a "…" menu on your own posts
+to **edit** the text/caption or **delete** the post after it was published (delete
+asks for confirmation first, and the feed marks edited posts with "Edited"). Every
+reaction or share also teaches the "For you" feed what you like.
 
 **`features/community/CommentsSheet.tsx`** — The full-screen comment window.
 *Why:* Facebook-style comments need room, not a cramped strip under the post.
@@ -505,8 +522,13 @@ that person's Moment.
 after 5 seconds for photos (up to 15 for video), pauses when you hold, moves
 forward/backward on tap, swipes between people, and supports replying and
 reacting. It records who has seen what, and the owner can open a viewer list.
-The `MomentViewerHost` export is mounted once in `app/_layout.tsx` so any screen
-can open it.
+A photo can be shown **full picture** (whole image visible, with a blurred,
+darkened copy behind it filling the rest of the screen) or **full screen**
+(edges cropped, like a reel) — a header button toggles the two. Anyone can save
+the photo, and the owner's "…" menu offers **edit** (text or caption) and
+**delete**. Auto-advance freezes while any of those owner sheets are open so a
+tap can't land on the next story. The `MomentViewerHost` export is mounted once
+in `app/_layout.tsx` so any screen can open it.
 
 #### Onboarding steps
 
@@ -782,6 +804,22 @@ spaces or dashes.
 official mobile pattern (`1` + `3–9` + 8 digits), saves numbers as `+880…`, and
 displays them as `+880 1711 002201`.
 
+**`lib/email.ts`** — Email shape and domain check.
+*Why:* A typo in an address means the login code silently goes nowhere.
+*How:* One regular expression rejects malformed addresses, and `checkEmailDomain`
+asks Google's DNS-over-HTTPS service whether the domain publishes MX records
+(falling back to an A record, since some domains accept mail through implicit MX).
+A domain that does not resolve at all is reported as "no-mail" and blocks the
+send; a DNS failure is treated as "unknown" so a flaky network never locks the
+user out. It deliberately does **not** claim to know whether one mailbox exists.
+
+**`lib/saveMedia.ts`** — Save a photo the app already holds.
+*Why:* "Save photo" must work in the browser build and on phones.
+*How:* On web it downloads the file through a temporary object URL; on native it
+asks for media-library permission and writes the cache file into a "Ugo!" album.
+Remote or data URIs are refused because the media library can only write local
+files.
+
 **`lib/profile.ts`** — Load the signed-in person's profile.
 *Why:* Login tells you *who* someone is; the profile tells you their name, roll
 and photo.
@@ -1018,7 +1056,9 @@ This is the single most important thing to understand before updating anything.
 
 ### "I sign in for the first time"
 
-1. `login.tsx` asks Supabase to send a code (demo: any email works).
+1. `login.tsx` checks the address shape, and in live mode asks DNS whether the
+   domain publishes mail records; then it asks Supabase to send a code (demo: any
+   email works, code `123456`).
 2. `otp.tsx` verifies the code and stores a session.
 3. `_layout.tsx` hears "signed in", loads the profile, finds none, and redirects
    to onboarding.
@@ -1052,7 +1092,8 @@ This is the single most important thing to understand before updating anything.
 ### "I send a photo in chat"
 
 1. `chat/[id].tsx` opens the photo library.
-2. `ImageCropper` lets you crop; the result is a new smaller file.
+2. `ImageCropper` lets you pick a frame shape, pinch/drag the picture, and zoom;
+   the result is a new smaller file.
 3. The message is saved with an attachment kind and path.
 4. The other person's app receives the change event and renders it with the same
    bubble component.

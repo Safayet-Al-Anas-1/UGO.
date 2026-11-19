@@ -57,6 +57,14 @@
       "expo-video",
       "expo-audio",
       [
+        "expo-media-library",
+        {
+          "photosPermission": "Ugo! needs access to save photos you choose to your gallery.",
+          "savePhotosPermission": "Ugo! saves photos you tap Save on to your gallery.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Ugo! uses your location to show nearby rides and to set your pickup point."

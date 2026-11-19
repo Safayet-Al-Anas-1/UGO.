@@ -492,6 +492,35 @@ class DemoBackend {
       return moment;
     }, "moments");
   }
+  async updateMoment(actorId: string, momentId: string, input: { text?: string | null; caption?: string | null }): Promise<boolean> {
+    const snapshot = await readTables();
+    const target = arr<Moment>(snapshot, "moments").find((m) => m.id === momentId);
+    if (!target || target.user_id !== actorId) return false;
+    await withDb((t) => {
+      const m = arr<Moment>(t, "moments").find((x) => x.id === momentId);
+      if (!m || m.user_id !== actorId) return;
+      if (input.text !== undefined) m.text = input.text;
+      if (input.caption !== undefined) m.caption = input.caption;
+      m.edited_at = now();
+    }, "moments");
+    return true;
+  }
+  async deleteMoment(actorId: string, momentId: string): Promise<boolean> {
+    const snapshot = await readTables();
+    const target = arr<Moment>(snapshot, "moments").find((m) => m.id === momentId);
+    if (!target || target.user_id !== actorId) return false;
+    await withDb((t) => {
+      const moments = arr<Moment>(t, "moments");
+      const i = moments.findIndex((m) => m.id === momentId && m.user_id === actorId);
+      if (i < 0) return;
+      moments.splice(i, 1);
+      t.moment_views = arr<MomentView>(t, "moment_views").filter((v) => v.moment_id !== momentId) as unknown as Row[];
+      t.notifications = arr<AppNotification>(t, "notifications").filter(
+        (n) => !(n.target_type === "moment" && n.target_id === momentId),
+      ) as unknown as Row[];
+    }, "moments");
+    return true;
+  }
   async markMomentSeen(momentId: string, viewerId: string): Promise<void> {
     await withDb((t) => {
       const views = arr<MomentView>(t, "moment_views");
@@ -523,6 +552,37 @@ class DemoBackend {
       fanOut(t, actorId, "post", () => ({ actor_id: actorId, category: "post", text: `${name} published a post`, target_type: "post", target_id: post.id }));
       return post;
     }, "posts");
+  }
+  async updatePost(actorId: string, postId: string, input: { text: string }): Promise<boolean> {
+    const snapshot = await readTables();
+    const target = arr<Post>(snapshot, "posts").find((p) => p.id === postId);
+    if (!target || target.user_id !== actorId) return false;
+    await withDb((t) => {
+      const p = arr<Post>(t, "posts").find((x) => x.id === postId);
+      if (!p || p.user_id !== actorId) return;
+      p.text = input.text;
+      p.edited_at = now();
+    }, "posts");
+    return true;
+  }
+  async deletePost(actorId: string, postId: string): Promise<boolean> {
+    const snapshot = await readTables();
+    const target = arr<Post>(snapshot, "posts").find((p) => p.id === postId);
+    if (!target || target.user_id !== actorId) return false;
+    await withDb((t) => {
+      const posts = arr<Post>(t, "posts");
+      const i = posts.findIndex((p) => p.id === postId && p.user_id === actorId);
+      if (i < 0) return;
+      posts.splice(i, 1);
+      const removedCommentIds = new Set(arr<PostComment>(t, "post_comments").filter((c) => c.post_id === postId).map((c) => c.id));
+      t.post_comments = arr<PostComment>(t, "post_comments").filter((c) => c.post_id !== postId) as unknown as Row[];
+      t.post_likes = arr<PostLike>(t, "post_likes").filter((l) => l.post_id !== postId) as unknown as Row[];
+      t.comment_likes = arr<CommentLike>(t, "comment_likes").filter((l) => !removedCommentIds.has(l.comment_id)) as unknown as Row[];
+      t.notifications = arr<AppNotification>(t, "notifications").filter(
+        (n) => !(n.target_type === "post" && n.target_id === postId),
+      ) as unknown as Row[];
+    }, "posts");
+    return true;
   }
   async listLikes(): Promise<PostLike[]> {
     const t = await readTables();

@@ -12,6 +12,7 @@ import { isDemoMode, supabase } from "@/lib/supabase";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { DEMO_OTP } from "@/lib/demoClient";
 import { backend } from "@/lib/backend";
+import { EMAIL_RE, checkEmailDomain, normalizeEmail } from "@/lib/email";
 import { useT } from "@/i18n";
 import { colors, gradients, radius, spacing, typography } from "@/constants/theme";
 
@@ -19,16 +20,29 @@ export default function Login() {
   const router = useRouter();
   const t = useT();
   const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [quickBusy, setQuickBusy] = useState<string | null>(null);
 
   async function sendOtp() {
-    if (!email.includes("@")) return Alert.alert(t("common.error"), "Enter a valid email.");
+    const clean = normalizeEmail(email);
+    if (!EMAIL_RE.test(clean)) return setError(t("auth.invalidEmail"));
+    setError("");
     setLoading(true);
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
-    setLoading(false);
-    if (error) return Alert.alert(t("common.error"), error.message);
-    router.push({ pathname: "/(auth)/otp", params: { email: email.trim() } });
+    try {
+      if (!isDemoMode) {
+        const domain = await checkEmailDomain(clean);
+        if (domain === "no-mail") {
+          setError(t("auth.noMailbox"));
+          return;
+        }
+      }
+      const { error: authError } = await supabase.auth.signInWithOtp({ email: clean });
+      if (authError) return setError(authError.message);
+      router.push({ pathname: "/(auth)/otp", params: { email: clean } });
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function quickLogin(memberEmail: string) {
@@ -55,7 +69,15 @@ export default function Login() {
 
         <View style={styles.form}>
           <Text style={styles.formTitle}>{t("auth.login")}</Text>
-          <Input value={email} onChangeText={setEmail} placeholder={t("auth.email")} keyboardType="email-address" autoCapitalize="none" />
+          <Input
+            value={email}
+            onChangeText={(v) => { setEmail(v); if (error) setError(""); }}
+            placeholder={t("auth.email")}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+          />
+          {error ? <Text style={styles.error}>{error}</Text> : null}
           <Text style={styles.hint}>{isDemoMode ? t("auth.demoHint") : t("auth.useUlab")}</Text>
           <Button title={t("auth.sendOtp")} onPress={() => void sendOtp()} loading={loading} />
         </View>
@@ -97,6 +119,7 @@ const styles = StyleSheet.create({
   motto: { color: colors.accent, fontSize: 13, fontWeight: "800", letterSpacing: 1.5, marginTop: spacing.xs },
   form: { gap: spacing.md },
   formTitle: { ...typography.h2, textAlign: "center" },
+  error: { fontSize: 13, fontWeight: "700", color: colors.danger, textAlign: "center" },
   hint: { ...typography.caption, textAlign: "center" },
   demo: { gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
   demoHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm, justifyContent: "center" },
