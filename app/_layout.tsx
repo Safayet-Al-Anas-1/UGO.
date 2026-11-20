@@ -10,7 +10,6 @@ import { backend } from "@/lib/backend";
 import { loadProfile } from "@/lib/profile";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore } from "@/stores/dataStore";
-import { useLocationStore } from "@/stores/locationStore";
 import { restoreLocale } from "@/i18n";
 import { MomentViewerHost } from "@/features/moments/MomentViewer";
 import { WebStyles } from "@/components/WebStyles";
@@ -52,10 +51,6 @@ export default function RootLayout() {
   useEffect(() => {
     if (actorId) void initData(actorId);
   }, [actorId, initData]);
-
-  useEffect(() => {
-    void useLocationStore.getState().init();
-  }, []);
 
   useEffect(() => {
     let mounted = true;

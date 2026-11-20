@@ -19,6 +19,7 @@ describe("config", () => {
     expect(PRICING.bikePerKm).toBe(19);
     expect(PRICING.carPerKmPerSeat).toBe(20);
     expect(PRICING.fullCarSeats).toBe(4);
+    expect(PRICING.parcelPerKm).toBe(14);
     expect(PRICING.roundTo).toBe(5);
   });
 });
@@ -55,9 +56,9 @@ describe("seat clamping", () => {
 });
 
 describe("parcel fare", () => {
-  it("is 60% of the one-seat car fare, floored", () => {
-    expect(parcelFare(4.5)).toBe(50); // 4.5 × 20 × 0.6 = 54 → 50
-    expect(parcelFare(10)).toBe(120);
+  it("is distance × 14 TK per km, floored", () => {
+    expect(parcelFare(4.5)).toBe(60); // 4.5 × 14 = 63 → 60
+    expect(parcelFare(10)).toBe(140);
   });
 });
 

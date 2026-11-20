@@ -3,6 +3,7 @@ import { APP_CONFIG } from "@/config/app.config";
 import { bikeFare, carFare, parcelFare, platformChargeFor, clampSeats, PRICING } from "@/config/pricing";
 import { estimateRoute, routePath, type LatLng } from "./dhaka";
 import type {
+  AdminRideSummary,
   AdminUserSummary,
   AppNotification,
   Block,
@@ -12,7 +13,6 @@ import type {
   Message,
   MessageAttachmentKind,
   Moment,
-  MomentComment,
   MomentView,
   NotificationCategory,
   ParcelDetails,
@@ -22,7 +22,11 @@ import type {
   PostComment,
   PostLike,
   Profile,
+  RatingResult,
   ReactionType,
+  RideLocationPing,
+  RideRating,
+  RideRole,
   RideRequest,
   ServiceType,
   UserSettings,
@@ -188,11 +192,7 @@ function sweepExpired(t: Tables) {
     if (r.status === "open" && new Date(r.expires_at).getTime() < t0) r.status = "expired";
   }
   const moments = arr<Moment>(t, "moments").filter((m) => new Date(m.expires_at).getTime() > t0);
-  const alive = new Set(moments.map((m) => m.id));
   t.moments = moments as unknown as Row[];
-  if (t.moment_comments) {
-    t.moment_comments = arr<MomentComment>(t, "moment_comments").filter((c) => alive.has(c.moment_id)) as unknown as Row[];
-  }
 }
 
 function fareFor(service: ServiceType, distanceKm: number, seats = 1): number {
@@ -428,6 +428,7 @@ class DemoBackend {
         id: uid("ntf"), user_id: req.requester_id, actor_id: actorId, category: "request_taken",
         text: `${acceptorName} accepted your request`, target_type: "request", target_id: req.id, read: false, created_at: now(),
       } as Row);
+      this.recordInitialPings(t, req);
       this.startTripSimulation(req.id);
       return { ok: true, request: req, conversationId: convId };
     }, "requests");
@@ -473,19 +474,11 @@ class DemoBackend {
       let unpaidCount = 0;
       if (status === "completed") {
         req.completed_at = now();
+        req.ended_early = false;
+        req.end_reason = null;
         this.stopTripSimulation(req.id);
-        // Ugo bills the passenger once per finished bike/car ride. Parcels are exempt.
-        if (!alreadyCompleted && req.service !== "parcel") {
-          const charges = arr<PlatformCharge>(t, "platform_charges");
-          if (!charges.some((c) => c.request_id === req.id)) {
-            addedCharge = platformChargeFor(req.fare);
-            (t.platform_charges ??= []).push({
-              id: uid("chg"), user_id: req.requester_id, request_id: req.id, amount: addedCharge,
-              paid: false, created_at: now(), paid_at: null,
-            } as unknown as Row);
-          }
-          unpaidCount = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).length;
-        }
+        if (!alreadyCompleted) ({ addedCharge, unpaidCount } = this.billCompletedRide(t, req));
+        this.recordArrivalPings(t, req);
       }
       const acceptor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const name = acceptor ? acceptor.first_name : "Your driver";
@@ -504,6 +497,205 @@ class DemoBackend {
     }, "requests");
   }
 
+  // Either party can end a live trip. Until the driver marks the parcel/ride picked up,
+  // stopping is an early end and the reason is kept for the admin team.
+  async endRide(actorId: string, requestId: string, reason?: string | null): Promise<{ ok: boolean; endedEarly?: boolean }> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req) return { ok: false };
+      const isRequester = req.requester_id === actorId;
+      const isAcceptor = req.acceptor_id === actorId;
+      if (!isRequester && !isAcceptor) return { ok: false };
+      if (!["taken", "on_the_way", "picked_up"].includes(req.status)) return { ok: false };
+
+      const clean = (reason ?? "").trim() || null;
+      const endedEarly = isRequester || req.status !== "picked_up" || !!clean;
+      req.status = "completed";
+      req.completed_at = now();
+      req.ended_early = endedEarly;
+      req.end_reason = endedEarly ? clean : null;
+      this.stopTripSimulation(req.id);
+      const { addedCharge, unpaidCount } = this.billCompletedRide(t, req);
+      this.recordArrivalPings(t, req);
+
+      const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
+      const who = actor ? `${actor.first_name} ${actor.last_name}`.trim() : "The other person";
+      const label = req.service === "parcel" ? "parcel" : "ride";
+      const base = endedEarly
+        ? `${who} ended the ${label} early${clean ? ` — ${clean}` : ""}.`
+        : `${who} completed the ${label}.`;
+      const prompt = `${base} How was the ${label}? Tap to rate.`;
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id: req.acceptor_id ?? actorId, actor_id: actorId, category: "request_taken",
+        text: prompt, target_type: "request", target_id: req.id, read: false, created_at: now(),
+      } as Row);
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id: req.requester_id, actor_id: actorId, category: "request_taken",
+        text: addedCharge !== null ? `${prompt} A ${addedCharge} TK platform charge was added to your account.` : prompt,
+        target_type: "request", target_id: req.id, read: false, created_at: now(),
+      } as Row);
+      if (addedCharge !== null && unpaidCount >= PRICING.reminderAfterUnpaidRides && unpaidCount % PRICING.reminderAfterUnpaidRides === 0) {
+        const due = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).reduce((sum, c) => sum + c.amount, 0);
+        (t.notifications ??= []).push({
+          id: uid("ntf"), user_id: req.requester_id, actor_id: req.requester_id, category: "system",
+          text: `You have ${unpaidCount} unpaid Ugo charges (${due} TK). Please pay them to keep booking rides.`,
+          target_type: "request", target_id: req.id, read: false, created_at: now(),
+        } as Row);
+      }
+      return { ok: true, endedEarly };
+    }, "requests");
+  }
+
+  // ---- Ratings & feedback ----
+  async rateRide(actorId: string, requestId: string, stars: number, feedback?: string | null): Promise<RatingResult> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req) return { ok: false, reason: "missing" };
+      if (req.status !== "completed") return { ok: false, reason: "not_completed" };
+      const isRequester = req.requester_id === actorId;
+      const isAcceptor = req.acceptor_id === actorId;
+      if (!isRequester && !isAcceptor) return { ok: false, reason: "not_participant" };
+      const rateeId = isRequester ? req.acceptor_id : req.requester_id;
+      if (!rateeId) return { ok: false, reason: "not_participant" };
+
+      const ratings = (t.ride_ratings ??= []) as unknown as RideRating[];
+      if (ratings.some((r) => r.request_id === requestId && r.rater_id === actorId)) return { ok: false, reason: "rated" };
+
+      const rating: RideRating = {
+        id: uid("rate"),
+        request_id: requestId,
+        rater_id: actorId,
+        ratee_id: rateeId,
+        role: isRequester ? "requester" : "acceptor",
+        stars: Math.max(1, Math.min(5, Math.round(stars))),
+        feedback: (feedback ?? "").trim() || null,
+        created_at: now(),
+      };
+      ratings.push(rating);
+
+      // The public profile rating is the running average of real ratings received.
+      const received = ratings.filter((r) => r.ratee_id === rateeId);
+      const average = received.reduce((sum, r) => sum + r.stars, 0) / received.length;
+      const ratee = arr<Profile>(t, "profiles").find((p) => p.id === rateeId);
+      if (ratee) ratee.rating = Math.round(average * 10) / 10;
+
+      const rater = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
+      const raterName = rater ? rater.first_name : "Someone";
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id: rateeId, actor_id: actorId, category: "system",
+        text: `${raterName} rated your ride ${rating.stars}/5.${rating.feedback ? " Feedback was shared with the Ugo admin team." : ""}`,
+        target_type: "request", target_id: requestId, read: false, created_at: now(),
+      } as Row);
+      return { ok: true, rating };
+    }, "ratings");
+  }
+
+  async listRideRatings(actorId: string, requestId: string): Promise<RideRating[]> {
+    const t = await readTables();
+    const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+    if (!req) return [];
+    const isAdmin = this.isAdmin(t, actorId);
+    if (!isAdmin && req.requester_id !== actorId && req.acceptor_id !== actorId) return [];
+    return arr<RideRating>(t, "ride_ratings")
+      .filter((r) => r.request_id === requestId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      // Feedback text goes to the rater and the admin only; the other party sees stars.
+      .map((r) => (isAdmin || r.rater_id === actorId ? r : { ...r, feedback: null }));
+  }
+
+  async listAllRatings(adminId: string): Promise<RideRating[]> {
+    const t = await readTables();
+    if (!this.isAdmin(t, adminId)) return [];
+    return [...arr<RideRating>(t, "ride_ratings")].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  // ---- Live location & history ----
+  async reportLocation(actorId: string, requestId: string, location: LatLng): Promise<boolean> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req || !["taken", "on_the_way", "picked_up"].includes(req.status)) return false;
+      const role: RideRole | null = req.requester_id === actorId ? "requester" : req.acceptor_id === actorId ? "acceptor" : null;
+      if (!role) return false;
+      if (role === "acceptor") req.acceptor_location = location;
+      this.appendPing(t, req, actorId, role, location);
+      return true;
+    }, "location");
+  }
+
+  async listAdminRides(adminId: string): Promise<AdminRideSummary[]> {
+    return withDb((t) => {
+      if (!this.isAdmin(t, adminId)) return [];
+      const pings = arr<RideLocationPing>(t, "ride_locations");
+      const profiles = arr<Profile>(t, "profiles");
+      const active = ["taken", "on_the_way", "picked_up"];
+      const rows = arr<RideRequest>(t, "requests")
+        .filter((r) => active.includes(r.status) || (r.status === "completed" && pings.some((p) => p.request_id === r.id)))
+        .sort((a, b) => Number(active.includes(b.status)) - Number(active.includes(a.status)) || b.created_at.localeCompare(a.created_at))
+        .slice(0, 12)
+        .map((request) => {
+          const own = pings.filter((p) => p.request_id === request.id);
+          const requesterPings = own.filter((p) => p.role === "requester");
+          const acceptorPings = own.filter((p) => p.role === "acceptor");
+          const lastOf = (list: RideLocationPing[]) => (list.length ? list[list.length - 1] : null);
+          const lastPing = lastOf(own);
+          return {
+            request,
+            requester: profiles.find((p) => p.id === request.requester_id) ?? null,
+            acceptor: profiles.find((p) => p.id === request.acceptor_id) ?? null,
+            requester_location: lastOf(requesterPings)?.location ?? request.pickup,
+            acceptor_location: lastOf(acceptorPings)?.location ?? request.acceptor_location,
+            ping_count: own.length,
+            last_ping_at: lastPing?.recorded_at ?? null,
+          };
+        });
+      return rows;
+    }, "requests");
+  }
+
+  async listRideLocations(adminId: string, requestId: string): Promise<RideLocationPing[]> {
+    const t = await readTables();
+    if (!this.isAdmin(t, adminId)) return [];
+    return arr<RideLocationPing>(t, "ride_locations")
+      .filter((p) => p.request_id === requestId)
+      .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+  }
+
+  // Ugo bills the passenger once per finished bike/car ride. Parcels are exempt.
+  private billCompletedRide(t: Tables, req: RideRequest): { addedCharge: number | null; unpaidCount: number } {
+    if (req.service === "parcel") return { addedCharge: null, unpaidCount: 0 };
+    const charges = arr<PlatformCharge>(t, "platform_charges");
+    if (charges.some((c) => c.request_id === req.id)) return { addedCharge: null, unpaidCount: 0 };
+    const addedCharge = platformChargeFor(req.fare);
+    (t.platform_charges ??= []).push({
+      id: uid("chg"), user_id: req.requester_id, request_id: req.id, amount: addedCharge,
+      paid: false, created_at: now(), paid_at: null,
+    } as unknown as Row);
+    const unpaidCount = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).length;
+    return { addedCharge, unpaidCount };
+  }
+
+  private appendPing(t: Tables, req: RideRequest, userId: string, role: RideRole, location: LatLng) {
+    const pings = (t.ride_locations ??= []) as unknown as RideLocationPing[];
+    pings.push({ id: uid("loc"), request_id: req.id, user_id: userId, role, location, recorded_at: now() });
+    if (pings.length > 400) {
+      const own = pings.filter((p) => p.request_id === req.id);
+      if (own.length > 300) {
+        const drop = new Set(own.slice(0, own.length - 300).map((p) => p.id));
+        t.ride_locations = pings.filter((p) => !drop.has(p.id)) as unknown as Row[];
+      }
+    }
+  }
+
+  private recordInitialPings(t: Tables, req: RideRequest) {
+    this.appendPing(t, req, req.requester_id, "requester", req.pickup);
+    if (req.acceptor_id) this.appendPing(t, req, req.acceptor_id, "acceptor", req.acceptor_location ?? req.pickup);
+  }
+
+  private recordArrivalPings(t: Tables, req: RideRequest) {
+    this.appendPing(t, req, req.requester_id, "requester", req.destination);
+    if (req.acceptor_id) this.appendPing(t, req, req.acceptor_id, "acceptor", req.destination);
+  }
+
   // Live acceptor location, only while a trip is active (privacy).
   private startTripSimulation(requestId: string) {
     if (this.tripTimers.has(requestId)) return;
@@ -519,6 +711,10 @@ class DemoBackend {
         const path = routePath(req.acceptor_location ?? req.pickup, target);
         step = Math.min(step + 1, path.length - 1);
         req.acceptor_location = path[step];
+        if (req.acceptor_id) this.appendPing(t, req, req.acceptor_id, "acceptor", path[step]);
+        // The passenger waits at the pickup point, then travels with the driver.
+        const requesterPoint = req.status === "picked_up" ? path[step] : req.pickup;
+        this.appendPing(t, req, req.requester_id, "requester", requesterPoint);
         if (step >= path.length - 1) step = 0;
       }, "location");
     }, APP_CONFIG.locationPublishIntervalMs);
@@ -604,7 +800,6 @@ class DemoBackend {
       if (i < 0) return;
       moments.splice(i, 1);
       t.moment_views = arr<MomentView>(t, "moment_views").filter((v) => v.moment_id !== momentId) as unknown as Row[];
-      t.moment_comments = arr<MomentComment>(t, "moment_comments").filter((c) => c.moment_id !== momentId) as unknown as Row[];
       t.notifications = arr<AppNotification>(t, "notifications").filter(
         (n) => !(n.target_type === "moment" && n.target_id === momentId),
       ) as unknown as Row[];
@@ -627,39 +822,6 @@ class DemoBackend {
     const t = await readTables();
     return arr<MomentView>(t, "moment_views").filter((v) => v.viewer_id === viewerId).map((v) => v.moment_id);
   }
-  async listMomentComments(momentId: string): Promise<MomentComment[]> {
-    return withDb((t) => {
-      sweepExpired(t);
-      return arr<MomentComment>(t, "moment_comments")
-        .filter((c) => c.moment_id === momentId)
-        .sort((a, b) => a.created_at.localeCompare(b.created_at));
-    }, "moments");
-  }
-  async addMomentComment(actorId: string, momentId: string, text: string): Promise<MomentComment | null> {
-    const body = text.trim();
-    if (!body) return null;
-    const snapshot = await readTables();
-    if (!arr<Moment>(snapshot, "moments").some((m) => m.id === momentId)) return null;
-    return withDb((t) => {
-      const comment: MomentComment = {
-        id: uid("mcom"), moment_id: momentId, user_id: actorId, text: body, created_at: now(),
-      };
-      (t.moment_comments ??= []).push(comment as unknown as Row);
-      return comment;
-    }, "moments");
-  }
-  async deleteMomentComment(actorId: string, commentId: string): Promise<boolean> {
-    const snapshot = await readTables();
-    const target = arr<MomentComment>(snapshot, "moment_comments").find((c) => c.id === commentId);
-    if (!target || target.user_id !== actorId) return false;
-    await withDb((t) => {
-      const comments = arr<MomentComment>(t, "moment_comments");
-      const i = comments.findIndex((c) => c.id === commentId && c.user_id === actorId);
-      if (i >= 0) comments.splice(i, 1);
-    }, "moments");
-    return true;
-  }
-
   // ---- Community ----
   async listPosts(): Promise<Post[]> {
     const t = await readTables();

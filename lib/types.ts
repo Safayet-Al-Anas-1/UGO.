@@ -45,6 +45,7 @@ export type RequestStatus =
 export type ParcelDetails = {
   receiver_name: string;
   receiver_phone: string;
+  receiver_office?: string | null;
   size: "small" | "medium" | "large";
   weight_kg: number;
   note: string | null;
@@ -71,6 +72,8 @@ export type RideRequest = {
   expires_at: string;
   taken_at: string | null;
   completed_at: string | null;
+  ended_early?: boolean;
+  end_reason?: string | null;
 };
 
 // ---- Moments ----
@@ -89,13 +92,6 @@ export type Moment = {
   edited_at?: string | null;
 };
 export type MomentView = { moment_id: string; viewer_id: string; viewed_at: string };
-export type MomentComment = {
-  id: string;
-  moment_id: string;
-  user_id: string;
-  text: string;
-  created_at: string;
-};
 
 // ---- Community ----
 export type Post = {
@@ -144,6 +140,41 @@ export type AdminUserSummary = {
   chargesDue: number;
   unpaidCount: number;
 };
+
+// ---- Ride ratings, live locations, admin review ----
+export type RideRole = "requester" | "acceptor";
+
+export type RideRating = {
+  id: string;
+  request_id: string;
+  rater_id: string;
+  ratee_id: string;
+  role: RideRole;
+  stars: number;
+  feedback: string | null;
+  created_at: string;
+};
+
+export type RideLocationPing = {
+  id: string;
+  request_id: string;
+  user_id: string;
+  role: RideRole;
+  location: LatLng;
+  recorded_at: string;
+};
+
+export type AdminRideSummary = {
+  request: RideRequest;
+  requester: Profile | null;
+  acceptor: Profile | null;
+  requester_location: LatLng | null;
+  acceptor_location: LatLng | null;
+  ping_count: number;
+  last_ping_at: string | null;
+};
+
+export type RatingResult = { ok: boolean; reason?: "missing" | "not_completed" | "not_participant" | "rated"; rating?: RideRating };
 
 // ---- Notifications ----
 export type NotificationCategory = "ride" | "parcel" | "moment" | "post" | "request_taken" | "system";

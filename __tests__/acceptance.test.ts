@@ -236,26 +236,6 @@ describe("moments", () => {
     expect((new Date(ceiling.expires_at).getTime() - new Date(ceiling.created_at).getTime()) / 3600000).toBeCloseTo(24, 5);
   });
 
-  it("keeps moment comments, deletes only the author's", async () => {
-    const moment = await demoBackend.createMoment(A, { media: "text", text: "Comments" });
-    await demoBackend.addMomentComment(B, moment.id, "Nice one");
-    await demoBackend.addMomentComment(C, moment.id, "Agreed");
-    const list = await demoBackend.listMomentComments(moment.id);
-    expect(list.map((c) => c.text)).toEqual(["Nice one", "Agreed"]);
-    expect(await demoBackend.deleteMomentComment(C, list[0].id)).toBe(false);
-    expect(await demoBackend.deleteMomentComment(B, list[0].id)).toBe(true);
-    expect(await demoBackend.listMomentComments(moment.id)).toHaveLength(1);
-    await demoBackend.deleteMoment(A, moment.id);
-    expect(await demoBackend.listMomentComments(moment.id)).toEqual([]);
-  });
-
-  it("removes comments when the moment expires", async () => {
-    const moment = await demoBackend.createMoment(A, { media: "text", text: "Fades", expiryHours: 1 });
-    await demoBackend.addMomentComment(B, moment.id, "Too late soon");
-    jest.advanceTimersByTime(2 * 3600000);
-    expect(await demoBackend.listMomentComments(moment.id)).toEqual([]);
-  });
-
   it("stores and edits the caption colour", async () => {
     const moment = await demoBackend.createMoment(A, { media: "text", text: "Colored", text_color: "#F5B921" });
     expect(moment.text_color).toBe("#F5B921");

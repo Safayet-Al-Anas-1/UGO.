@@ -5,12 +5,14 @@ import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Avatar } from "@/components/Avatar";
 import { Card, IconButton, Loading } from "@/components/ui";
+import { DhakaMap, type MemberMarker } from "@/features/ride/DhakaMap";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { formatBdt } from "@/lib/dhaka";
+import { clockTime, timeAgo } from "@/lib/time";
 import { PRICING } from "@/config/pricing";
-import { displayName, type AdminUserSummary } from "@/lib/types";
+import { displayName, type AdminRideSummary, type AdminUserSummary, type RideLocationPing, type RideRating } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { toast } from "@/stores/toastStore";
@@ -26,11 +28,22 @@ export default function AdminScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [messaging, setMessaging] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [liveRides, setLiveRides] = useState<AdminRideSummary[]>([]);
+  const [ratingFeed, setRatingFeed] = useState<RideRating[]>([]);
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [history, setHistory] = useState<RideLocationPing[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const load = useCallback(async () => {
     if (!actorId) return;
-    const data = await backend.listAdminSummaries(actorId);
+    const [data, rides, ratings] = await Promise.all([
+      backend.listAdminSummaries(actorId),
+      backend.listAdminRides(actorId),
+      backend.listAllRatings(actorId),
+    ]);
     setRows(data);
+    setLiveRides(rides);
+    setRatingFeed(ratings);
     setLoading(false);
   }, [actorId]);
 
@@ -72,6 +85,22 @@ export default function AdminScreen() {
       }
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function toggleHistory(requestId: string) {
+    if (!actorId) return;
+    if (historyFor === requestId) {
+      setHistoryFor(null);
+      setHistory([]);
+      return;
+    }
+    setHistoryFor(requestId);
+    setHistoryLoading(true);
+    try {
+      setHistory(await backend.listRideLocations(actorId, requestId));
+    } finally {
+      setHistoryLoading(false);
     }
   }
 
@@ -122,6 +151,141 @@ export default function AdminScreen() {
               limit: PRICING.reminderAfterUnpaidRides,
             })}
           </Text>
+        </Card>
+
+        {/* Live rides: both parties' current positions + saved history */}
+        <Card style={{ gap: spacing.md }}>
+          <View style={styles.sectionHead}>
+            <Ionicons name="navigate" size={18} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{t("admin.liveTitle")}</Text>
+              <Text style={styles.sectionHint}>{t("admin.liveHint")}</Text>
+            </View>
+          </View>
+
+          {liveRides.length === 0 ? (
+            <Text style={styles.emptyText}>{t("admin.noLiveRides")}</Text>
+          ) : (
+            liveRides.map((ride) => {
+              const active = ["taken", "on_the_way", "picked_up"].includes(ride.request.status);
+              const markers: MemberMarker[] = [];
+              if (ride.requester_location) {
+                markers.push({ id: ride.request.requester_id, location: ride.requester_location, hue: 205, name: ride.requester?.first_name });
+              }
+              if (ride.acceptor_location) {
+                markers.push({ id: ride.request.acceptor_id ?? "acceptor", location: ride.acceptor_location, hue: 32, name: ride.acceptor?.first_name });
+              }
+              const center = ride.acceptor_location ?? ride.requester_location ?? ride.request.pickup;
+              const open = historyFor === ride.request.id;
+              return (
+                <View key={ride.request.id} style={styles.rideBlock}>
+                  <View style={styles.rideHead}>
+                    <Text style={styles.rideTitle} numberOfLines={1}>
+                      {ride.request.pickup_label} → {ride.request.destination_label}
+                    </Text>
+                    <View style={[styles.stateChip, { backgroundColor: active ? colors.successSoft : colors.surfaceAlt }]}>
+                      <Text style={[styles.stateChipText, { color: active ? colors.success : colors.textMuted }]}>
+                        {active ? t("admin.inProgress") : t(`status.${ride.request.status}`)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <DhakaMap
+                    height={170}
+                    pickup={ride.request.pickup}
+                    destination={ride.request.destination}
+                    members={markers}
+                    acceptorLocation={ride.acceptor_location}
+                    route={[ride.request.pickup, ride.request.destination]}
+                    centerOverride={center}
+                    showControls={false}
+                  />
+
+                  <View style={styles.partyRow}>
+                    <View style={styles.partyCell}>
+                      <Ionicons name="person" size={13} color={colors.primary} />
+                      <Text style={styles.partyName} numberOfLines={1}>{ride.requester?.first_name ?? "—"}</Text>
+                      <Text style={styles.partyTime}>{ride.requester_location ? clockTime(ride.last_ping_at ?? "") : "—"}</Text>
+                    </View>
+                    <View style={styles.partyCell}>
+                      <Ionicons name="car" size={13} color={colors.accentDark} />
+                      <Text style={styles.partyName} numberOfLines={1}>{ride.acceptor?.first_name ?? "—"}</Text>
+                      <Text style={styles.partyTime}>{ride.acceptor_location ? clockTime(ride.last_ping_at ?? "") : "—"}</Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.rideMeta}>
+                    {t("admin.pings", { count: ride.ping_count })}
+                    {ride.last_ping_at ? ` · ${t("admin.lastSeen", { time: clockTime(ride.last_ping_at) })}` : ""}
+                  </Text>
+
+                  <Pressable onPress={() => void toggleHistory(ride.request.id)} style={styles.historyBtn} accessibilityRole="button">
+                    <Ionicons name={open ? "time" : "time-outline"} size={15} color={colors.primary} />
+                    <Text style={styles.historyBtnText}>{open ? t("admin.hideHistory") : t("admin.viewHistory")}</Text>
+                  </Pressable>
+
+                  {open ? (
+                    historyLoading ? (
+                      <Text style={styles.emptyText}>{t("common.loading")}</Text>
+                    ) : history.length === 0 ? (
+                      <Text style={styles.emptyText}>{t("admin.noHistory")}</Text>
+                    ) : (
+                      <View style={styles.historyList}>
+                        {history.map((ping) => (
+                          <View key={ping.id} style={styles.historyRow}>
+                            <Ionicons name={ping.role === "acceptor" ? "car" : "person"} size={12} color={ping.role === "acceptor" ? colors.accentDark : colors.primary} />
+                            <Text style={styles.historyName} numberOfLines={1}>
+                              {ping.role === "acceptor" ? ride.acceptor?.first_name ?? "—" : ride.requester?.first_name ?? "—"}
+                            </Text>
+                            <Text style={styles.historyCoords}>{ping.location.lat.toFixed(4)}, {ping.location.lng.toFixed(4)}</Text>
+                            <Text style={styles.historyTime}>{clockTime(ping.recorded_at)}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    )
+                  ) : null}
+                </View>
+              );
+            })
+          )}
+        </Card>
+
+        {/* Ratings & feedback review */}
+        <Card style={{ gap: spacing.md }}>
+          <View style={styles.sectionHead}>
+            <Ionicons name="star" size={18} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{t("admin.ratingsTitle")}</Text>
+              <Text style={styles.sectionHint}>{t("admin.ratingsHint")}</Text>
+            </View>
+          </View>
+
+          {ratingFeed.length === 0 ? (
+            <Text style={styles.emptyText}>{t("admin.noRatings")}</Text>
+          ) : (
+            ratingFeed.slice(0, 25).map((rating) => {
+              const from = profileById(profiles, rating.rater_id);
+              const about = profileById(profiles, rating.ratee_id);
+              return (
+                <View key={rating.id} style={styles.ratingItem}>
+                  <View style={styles.ratingTop}>
+                    <View style={styles.ratingStars}>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <Ionicons key={n} name={n <= rating.stars ? "star" : "star-outline"} size={15} color={colors.accent} />
+                      ))}
+                    </View>
+                    <Text style={styles.ratingTime}>{timeAgo(rating.created_at, t)}</Text>
+                  </View>
+                  <Text style={styles.ratingMeta}>
+                    {t("admin.ratingFrom", { name: from ? displayName(from) : rating.rater_id })}
+                    {" · "}
+                    {t("admin.ratingAbout", { name: about ? displayName(about) : rating.ratee_id })}
+                  </Text>
+                  {rating.feedback ? <Text style={styles.ratingFeedback}>“{rating.feedback}”</Text> : null}
+                </View>
+              );
+            })
+          )}
         </Card>
 
         {loading ? <Loading /> : null}
@@ -256,4 +420,29 @@ const styles = StyleSheet.create({
   input: { flex: 1, minHeight: 44, maxHeight: 110, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: 10, fontSize: 14, color: colors.text, backgroundColor: colors.background },
   sendBtn: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
   emptyText: { textAlign: "center", color: colors.textMuted, padding: spacing.lg },
+  sectionHead: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  sectionHint: { fontSize: 12, color: colors.textMuted, lineHeight: 16, marginTop: 2 },
+  rideBlock: { gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  rideHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  rideTitle: { flex: 1, fontSize: 14, fontWeight: "800", color: colors.text },
+  stateChip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.full },
+  stateChipText: { fontSize: 11, fontWeight: "800" },
+  partyRow: { flexDirection: "row", gap: spacing.md },
+  partyCell: { flex: 1, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.background, borderRadius: radius.md, paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  partyName: { flex: 1, fontSize: 13, fontWeight: "700", color: colors.text },
+  partyTime: { fontSize: 11, color: colors.textMuted },
+  rideMeta: { fontSize: 11, color: colors.textMuted },
+  historyBtn: { flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start", paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full, backgroundColor: colors.primarySoft },
+  historyBtnText: { fontSize: 12, fontWeight: "800", color: colors.primary },
+  historyList: { gap: 4 },
+  historyRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 3 },
+  historyName: { width: 74, fontSize: 12, fontWeight: "700", color: colors.text },
+  historyCoords: { flex: 1, fontSize: 11, color: colors.textMuted },
+  historyTime: { fontSize: 11, color: colors.textMuted },
+  ratingItem: { gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  ratingTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  ratingStars: { flexDirection: "row", gap: 2 },
+  ratingTime: { fontSize: 11, color: colors.textMuted },
+  ratingMeta: { fontSize: 12, color: colors.textMuted },
+  ratingFeedback: { fontSize: 13, color: colors.text, fontStyle: "italic" },
 });

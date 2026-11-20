@@ -33,14 +33,17 @@ git grep -nE "service_role|SUPABASE_SERVICE|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-
 
 - [ ] `npm run typecheck` passes.
 - [ ] `npm run lint` passes.
-- [ ] `npm test` passes (96 checks across 8 suites: pricing, platform charges &
-  admin, tiles, search, acceptance, blocking, recommendations, email).
+- [ ] `npm test` passes (107 checks across 9 suites: pricing, platform charges &
+  admin, ratings & location history, tiles, search, acceptance, blocking,
+  recommendations, email).
 - [ ] `npm run export:web` succeeds.
 - [ ] I clicked through the golden paths in a browser: ULAB-only login (non-ULAB
-  address rejected) → request → accept → chat → complete a ride and see the charge
-  line → search (one-letter prefix and a typo) → post → open comments sheet → open
-  photo viewer → create a 1h moment with a custom text colour → add/delete a
-  moment comment → block and unblock a contact → switch For you / Latest.
+  address rejected) → request → accept → chat → end the ride and rate → see the
+  charge line and the admin's live/history/ratings sections → search (one-letter
+  prefix and a typo) → post → open comments sheet → open
+  photo viewer → create a 1h moment with a custom text colour → view the moment
+  full screen at true size, pinch/drag and reset the photo → block and unblock a
+  contact → switch For you / Latest.
 
 ### App identity & assets
 
@@ -189,6 +192,26 @@ Use two real accounts (not demo) on two devices:
   only through an explicit mark-paid.
 - [ ] Rider, driver and admin dashboards agree: rides taken/given, earnings and
   dues match the completed requests and the charge ledger.
+
+### C9. Ratings, feedback and location history
+
+- [ ] ⚠️ Understood: `ride_ratings`, `ride_locations` and the early-end reason are
+  **demo-backend rows in local storage** in this build. Anyone with device access can
+  edit them; real deployments must store them server-side with RLS.
+- [ ] Only the ride's two participants can end the ride or submit a rating, and each
+  person can rate only once (demo tests cover this; re-check on staging).
+- [ ] The admin ratings feed (`listAllRatings`) and the location trail
+  (`listAdminRides`, `listRideLocations`) return **empty** for non-admins — the check
+  is in the backend, not only the UI.
+- [ ] Location permission is requested on demand (booking sheet / "Turn on location"),
+  never automatically at app launch.
+- [ ] Location pings are written only while a trip is active, capped per ride, and
+  stop once the ride ends.
+- [ ] Before production, decide and document the retention period for the location
+  history and every piece of rating feedback, and who can delete it.
+- [ ] Feedback is visible to the **author and the admin** only. When a participant
+  reads the other party's rating, the written feedback is blanked (the star score is
+  still shown), and it never appears in the public feed.
 
 ---
 

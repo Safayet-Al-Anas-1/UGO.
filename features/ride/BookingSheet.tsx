@@ -54,6 +54,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   }
   const [receiverName, setReceiverName] = useState("");
   const [receiverPhone, setReceiverPhone] = useState("");
+  const [receiverOffice, setReceiverOffice] = useState("");
   const [size, setSize] = useState<ParcelDetails["size"]>("small");
   const [weight, setWeight] = useState("1");
   const [note, setNote] = useState("");
@@ -89,6 +90,13 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
     return () => { cancelled = true; };
   }, [visible, actorId]);
   const needsPayment = !!summary && summary.unpaidCount >= PRICING.reminderAfterUnpaidRides;
+
+  // Permission is requested when the rider opens the booking sheet, never at app launch.
+  useEffect(() => {
+    if (!visible) return;
+    const state = useLocationStore.getState();
+    if (!state.coords && state.permission !== "denied") void state.locate();
+  }, [visible]);
 
   function chooseDestination(p: Place) {
     setDestination({ lat: p.lat, lng: p.lng });
@@ -131,7 +139,8 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
     setBusy(true);
     try {
       const parcel: ParcelDetails | null = service === "parcel" ? {
-        receiver_name: receiverName.trim(), receiver_phone: receiverPhone.trim(), size,
+        receiver_name: receiverName.trim(), receiver_phone: receiverPhone.trim(),
+        receiver_office: receiverOffice.trim() || null, size,
         weight_kg: Number(weight) || 0, note: note.trim() || null, photo_path: photo,
       } : null;
       const req = await backend.createRequest(actorId, {
@@ -278,6 +287,11 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
                 <Text style={styles.parcelTitle}>{t("ride.parcelDetails")}</Text>
                 <TextInput value={receiverName} onChangeText={setReceiverName} placeholder={t("ride.receiverName")} placeholderTextColor={colors.textMuted} style={styles.input} />
                 <TextInput value={receiverPhone} onChangeText={setReceiverPhone} placeholder={t("ride.receiverPhone")} placeholderTextColor={colors.textMuted} style={styles.input} keyboardType="phone-pad" />
+                <TextInput value={receiverOffice} onChangeText={setReceiverOffice} placeholder={t("ride.receiverOffice")} placeholderTextColor={colors.textMuted} style={styles.input} />
+                <Text style={styles.parcelHint}>
+                  {destination ? t("ride.deliveryLocation", { place: destLabel }) : t("ride.deliveryLocationMissing")}
+                </Text>
+                <Text style={styles.parcelHint}>{t("ride.receiverOfficeHint")}</Text>
                 <View style={styles.sizeRow}>
                   <Text style={styles.fieldLabel}>{t("ride.size")}</Text>
                   <View style={{ flexDirection: "row", gap: spacing.sm }}>
@@ -307,6 +321,13 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
             ) : (
               <Text style={styles.hint}>{t("ride.selectDestination")}</Text>
             )}
+
+            {routeInfo && service === "parcel" ? (
+              <View style={styles.chargeRow}>
+                <Ionicons name="cube-outline" size={16} color={colors.textMuted} />
+                <Text style={styles.chargeText}>{t("ride.parcelRate", { rate: PRICING.parcelPerKm })}</Text>
+              </View>
+            ) : null}
 
             {routeInfo && service !== "parcel" ? (
               <View style={styles.chargeRow}>
@@ -405,6 +426,7 @@ const styles = StyleSheet.create({
   suggestionArea: { fontSize: 12, color: colors.textMuted },
   parcelBox: { gap: spacing.sm, backgroundColor: colors.accentSoft, borderRadius: radius.md, padding: spacing.md },
   parcelTitle: { fontSize: 15, fontWeight: "800", color: colors.accentDark },
+  parcelHint: { fontSize: 12, color: colors.textMuted, lineHeight: 17 },
   sizeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   photoBtn: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   photoThumb: { width: 40, height: 40, borderRadius: 8 },

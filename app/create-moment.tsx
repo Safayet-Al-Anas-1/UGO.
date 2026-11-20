@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, ScrollView, Pressable, TextInput, Image, StyleSheet, Platform, Alert } from "react-native";
+import { View, Text, ScrollView, Pressable, TextInput, Image, StyleSheet, Platform, Alert, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -21,6 +21,7 @@ type Mode = "text" | "photo" | "video";
 export default function CreateMoment() {
   const t = useT();
   const router = useRouter();
+  const { height: windowHeight } = useWindowDimensions();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const [mode, setMode] = useState<Mode>("text");
   const [text, setText] = useState("");
@@ -36,7 +37,8 @@ export default function CreateMoment() {
       const isVideo = mode === "video";
       const opts: ImagePicker.ImagePickerOptions = {
         mediaTypes: isVideo ? ["videos"] : ["images"],
-        allowsEditing: true,
+        // Photos keep their full frame; cropping is done by the viewer's pinch/drag, not the picker.
+        allowsEditing: isVideo,
         quality: APP_CONFIG.imageQuality,
         ...(isVideo ? { videoMaxDuration: APP_CONFIG.videoMaxSeconds } : {}),
       };
@@ -119,9 +121,13 @@ export default function CreateMoment() {
         ) : (
           <>
             {mediaUri ? (
-              <View style={styles.mediaPreview}>
+              <View style={[styles.mediaPreview, { height: Math.min(windowHeight * 0.6, 620) }]}>
                 {mode === "photo" ? (
-                  <Image source={{ uri: mediaUri }} style={styles.mediaImage} resizeMode="cover" />
+                  <>
+                    <Image source={{ uri: mediaUri }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={30} />
+                    <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(4,8,18,0.5)" }]} />
+                    <Image source={{ uri: mediaUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+                  </>
                 ) : (
                   <View style={styles.videoPlaceholder}>
                     <Ionicons name="videocam" size={40} color={colors.white} />
@@ -142,6 +148,9 @@ export default function CreateMoment() {
                 </View>
               </View>
             )}
+            {mode === "photo" && mediaUri ? (
+              <Text style={styles.mediaHint}>{t("moments.photoTrueSizeHint")}</Text>
+            ) : null}
           </>
         )}
 
@@ -228,8 +237,8 @@ const styles = StyleSheet.create({
   swatchActive: { borderColor: colors.text, transform: [{ scale: 1.1 }] },
   pickBox: { height: 260, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.border, borderStyle: "dashed", backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", gap: spacing.lg, padding: spacing.lg },
   pickButtons: { flexDirection: "row", gap: spacing.md, width: "100%" },
-  mediaPreview: { height: 300, borderRadius: radius.lg, overflow: "hidden", backgroundColor: colors.navy },
-  mediaImage: { width: "100%", height: "100%" },
+  mediaPreview: { marginHorizontal: -spacing.lg, overflow: "hidden", backgroundColor: colors.navy },
+  mediaHint: { fontSize: 12, color: colors.textMuted, textAlign: "center", lineHeight: 17 },
   videoPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
   videoText: { color: colors.white, fontWeight: "700" },
   retake: { position: "absolute", bottom: spacing.md, right: spacing.md, flexDirection: "row", gap: 6, alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.full },

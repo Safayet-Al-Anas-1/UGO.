@@ -29,8 +29,7 @@ things:
 | **Ride share** | A student asks for a bike or car ride; another student accepts and picks them up. |
 | **Parcel delivery** | A student asks someone to carry a small parcel across Dhaka. |
 | **Chat** | The two students can message each other (text, photos, voice notes, files) and even start a video-call screen. |
-| **Community** | A feed of posts with likes, comments, replies and shares, plus "Moments" (photos/text/video that disappear after 1–24 hours of your choosing, with
-comments, like Instagram Stories). |
+| **Community** | A feed of posts with likes, comments, replies and shares, plus "Moments" (photos/text/video that disappear after 1–24 hours of your choosing, shown full screen at true size with a blurred backdrop and pinch/drag to adjust, like Instagram Stories). |
 | **Search** | One search box that finds **people** (by name, email, roll number, phone or address) and **places** (like "Mirpur" or "Dhanmondi"). |
 
 It runs on iPhone, Android and in a web browser, all from the same set of files.
@@ -228,7 +227,8 @@ screens together without adding a word to the web address.
    profile → send to onboarding; both fine → send to the main tabs. You cannot
    jump past it by typing a URL.
 5. Puts global extras on screen: the story viewer and the toast (pop-up message)
-   layer. It also starts location tracking if the user had it switched on.
+   layer. It does **not** ask for location at launch — that happens only when the
+   user opens the booking sheet or taps "Turn on location" during a trip.
 
 **`app/index.tsx`** — The receptionist.
 *Why:* The app needs a moment to decide where you belong while it checks your
@@ -319,8 +319,17 @@ status:
   who is nearby.
 - **Taken** — the acceptor's card, their vehicle, a call/chat button, and a live
   map of both people. Car requests show the chosen seat count.
-- **Completed / cancelled / expired** — a summary with fare and route, plus the
-  Ugo platform charge (pending while the ride is running, added when it completes).
+- **End ride** — while a ride is live both parties see an **End** button. It opens a
+  "What's wrong?" note (optional) and confirms with a "report sent" tick. Ending at
+  the destination (driver, after pickup) completes normally; ending mid-ride is
+  flagged early and the reason is kept for the admin.
+- **Completed** — both phones get a "How was the ride? Tap to rate" prompt and a
+  1–5 star picker with optional feedback, once per person. After sending, a tick and
+  "Feedback sent" replace the picker, and the other person's star score is shown —
+  their written feedback stays private (only the author and the admin can read it).
+  The summary keeps the fare, route and Ugo platform charge. If the ride was ended
+  early, an amber banner shows the reason.
+- **Cancelled / expired** — the outcome, plus a shortcut to book again.
 
 It is also where an acceptor taps **Accept**; the app asks the backend to accept
 atomically (first tap wins) and shows a toast either way. If either person is
@@ -545,15 +554,18 @@ that person's Moment.
 after 5 seconds for photos (up to 15 for video), pauses when you hold, moves
 forward/backward on tap, swipes between people, and supports replying and
 reacting. It records who has seen what, and the owner can open a viewer list.
-A photo can be shown **full picture** (whole image visible, with a blurred,
-darkened copy behind it filling the rest of the screen) or **full screen**
-(edges cropped, like a reel) — a header button toggles the two. Stories are
-view-only: there is no download/save button. A speech-bubble button opens a
-**comment sheet** for that moment; anyone can comment, and each person can delete
-only their own comment. The owner's "…" menu offers **edit** (text, caption and
-text colour) and **delete**. Auto-advance freezes while any of those sheets are
-open so a tap can't land on the next story. The `MomentViewerHost` export is
-mounted once in `app/_layout.tsx` so any screen can open it.
+The viewer is full screen (status and navigation bars included). A photo always
+opens at its **true size** — whole image visible, never auto-zoomed or cropped —
+over a blurred, darkened copy of itself that fills the rest of the screen.
+Viewers can **pinch to enlarge** (up to 4×) and **drag to reposition** while
+zoomed; a reset button (scan icon) appears once adjusted and snaps back to true
+size. The photo's own gesture layer only claims touches for two-finger pinches or
+when zoomed, so tapping at true size still advances the story. Stories are
+view-only: there is no download/save or comment section. The owner's "…" menu
+offers **edit** (text, caption and text colour) and **delete**. Auto-advance
+freezes while the owner's menus are open so a tap can't land on the next story.
+The `MomentViewerHost` export is mounted once in `app/_layout.tsx` so any screen
+can open it.
 
 **`app/create-moment.tsx`** — The moment composer.
 *Why:* People want control over how long a story lives and how it looks.
@@ -561,7 +573,9 @@ mounted once in `app/_layout.tsx` so any screen can open it.
 (white, navy, yellow, red, sky, green) and a caption. "Keep for" offers 1h / 6h /
 12h / 24h chips plus −/+ steps (clamped to 1–24 hours); the chosen hours are stored
 in `expires_at`, so a 1-hour moment disappears after one hour instead of the old
-fixed 24.
+fixed 24. Photo picking no longer force-crops: the preview shows the whole picture
+over a blurred backdrop, matching what viewers will see, with a hint that they can
+pinch and drag to adjust.
 
 #### Onboarding steps
 
@@ -654,13 +668,17 @@ stop, it converts the pin's coordinates into a readable address and offers
 - Destination: search the built-in Dhaka place list, Google Places, or pick on
   the map.
 - A live fare estimate that updates as the route changes, now priced per kilometre
-  (bike ৳19/km, car ৳20/km per seat) and rounded **down** to the nearest ৳5.
+  (bike ৳19/km, car ৳20/km per seat, parcels ৳14/km) and rounded **down** to the
+  nearest ৳5.
 - For cars: a seat chooser (1, 2, 3 or **Full car** = 4 seats). Full car costs
   4 × the one-seat fare; the chosen seat count travels with the request.
 - A Ugo platform-charge line under the quote (৳2 under ৳50, ৳4 under ৳100, ৳5 from
   ৳100; parcels exempt). After 10 unpaid rides an amber banner asks the passenger
   to settle them, and a suspended account sees a red banner with Confirm disabled.
-- For parcels: receiver name, phone, size, weight, note and an optional photo.
+- For parcels: receiver name, phone, an optional office/room number (for professor
+  or office deliveries), the delivery location, size, weight, note and an optional
+  photo.
+- Location permission is asked **when this sheet opens**, never at app launch.
 The Confirm button creates the request and starts the 10-minute countdown.
 
 **`features/ride/RequestCard.tsx`** — The request summary card.
@@ -704,8 +722,12 @@ are new since the last visit.
 **`stores/locationStore.ts`** — GPS and permissions.
 *Why:* Location is used by the map, booking, the Ride Share screen and Settings —
 and it must behave the same in a browser and on a phone.
-*How:* Requests permission, gets a fast last-known fix, then a precise fix, then
-keeps watching as the person moves. It converts coordinates into a readable
+*How:* It only asks for permission when the user acts (opening the booking sheet or
+tapping "Turn on location"), never at launch. It gets a fast last-known fix, then a
+precise fix, then keeps watching as the person moves. A separate `watch()` follows
+the device during a live trip without changing the saved tracking preference, and
+the request screen reports each new fix to the backend so the admin has both
+parties' positions and a saved history. It converts coordinates into a readable
 address, but only when the person has moved more than 200 metres (to avoid
 constant network calls). It remembers whether tracking is on, and it uses the
 browser's own geolocation watcher on web because the phone library's web version
@@ -777,13 +799,24 @@ behaviour.
   demo **admin** (`admin@ulab.demo`, `is_admin`), a few requests, Moments, posts,
   comments and a conversation.
 - Prices requests with the real fare engine (bike ৳19/km, car ৳20/km per seat,
-  full car = 4 seats, parcels a share of the car fare), rounds down, and stores the
-  chosen seat count.
+  full car = 4 seats, parcels ৳14/km), rounds down, and stores the chosen seat count
+  and the parcel's receiver office.
 - Stores everything in device storage.
 - Runs all read-modify-write operations one at a time, so two "Accept" taps cannot
   both win.
 - Enforces the 10-minute expiry.
 - Sends notifications when a request is accepted and opens a chat.
+- Ends rides: either party can stop a live trip; ending at the destination completes
+  it, while an early end keeps the "what's wrong" reason. Both parties are then
+  prompted to rate.
+- Records **ratings & feedback** once per participant per ride and folds each new
+  rating into the recipient's running-average profile rating. Reading ratings is
+  limited to the two participants and the admin; when a participant reads the
+  other person's row the written feedback is blanked, so only its author (and the
+  admin running the feed) sees it.
+- Saves **location history**: both parties' positions during an active trip (initial,
+  live updates and arrival) plus any fixes the app reports, and exposes the live
+  ride summary and full trail to the admin only.
 - Writes a **platform charge** once when a ride completes (parcels exempt), refuses
   to bill the same request twice, and raises a system notification every 10 unpaid
   rides.
@@ -792,8 +825,9 @@ behaviour.
 - Enforces **temporary suspension**: a suspended account cannot create or accept a
   ride.
 - Runs the admin actions: list per-member rides/earnings/dues (non-admins get an
-  empty list), mark charges paid, block/unblock with a reason, and message a member.
-  The admin is excluded from normal fan-out.
+  empty list), live rides with locations and history, the ratings feed, mark charges
+  paid, block/unblock with a reason, and message a member. The admin is excluded from
+  normal fan-out.
 - Publishes change events that `dataStore` listens to.
 - Keeps demo login separate from real login.
 
@@ -903,15 +937,15 @@ image max size (1280 px) and quality (0.7).
 
 **`config/pricing.config.ts`** — The fare recipe numbers.
 *Why:* Fares change; the formula should not.
-*How:* Bike ৳19 per km, car ৳20 per km per seat, 4 seats = full car, parcel = 60%
-of the car fare, rounding **down** to ৳5, the platform-charge tiers (৳2 under ৳50,
-৳4 under ৳100, ৳5 from ৳100) and the reminder threshold (10 unpaid rides).
+*How:* Bike ৳19 per km, car ৳20 per km per seat, 4 seats = full car, parcels ৳14 per
+km, rounding **down** to ৳5, the platform-charge tiers (৳2 under ৳50, ৳4 under ৳100,
+৳5 from ৳100) and the reminder threshold (10 unpaid rides).
 
 **`config/pricing.ts`** — The fare calculator.
 *Why:* One place must own the maths so the app and the receipt never disagree.
 *How:* `bikeFare` = km × ৳19, floored to ৳5. `carFare(km, seats)` = km × ৳20 ×
 seats, floored to ৳5 (`carSeatFare` is seats = 1, `fullCarFare` is seats = 4).
-`parcelFare` uses the parcel share. `platformChargeFor(fare)` returns the tier
+`parcelFare` = km × ৳14, floored. `platformChargeFor(fare)` returns the tier
 charge. `quote(distanceKm)` returns the bike, per-seat and full-car prices together.
 Flooring is deliberate: 76.5 → 75, 90.5 → 90, 81.5 → 80 — the customer is never
 rounded up.
@@ -1071,13 +1105,12 @@ Google/OpenStreetMap responses are parsed correctly.
 and lookalike domains are rejected while `@ulab.edu.bd` addresses are accepted
 case-insensitively.
 
-**`__tests__/acceptance.test.ts`** — 28 checks of the whole ride lifecycle in demo
+**`__tests__/acceptance.test.ts`** — 26 checks of the whole ride lifecycle in demo
 mode plus Moments: seeding (four students + admin) → create → first accept wins →
 second accept is refused → notification and chat created → expiry → parcel rules →
-car seat/full-car pricing; custom 1–24h Moment
-lifetimes (with clamping), comment threading and author-only deletion, comment
-cleanup on expiry/delete, and caption/text-colour edits. This is the "does the app
-still make sense" test.
+car seat/full-car pricing; custom 1–24h Moment lifetimes (with clamping), seen
+state, expiry, and caption/text-colour edits. This is the "does the app still make
+sense" test.
 
 **`__tests__/.gitignore`, `__tests__/.env.example`** — Small local conveniences
 left from the test setup. Safe.

@@ -28,7 +28,7 @@ export function fullCarFare(distanceKm: number, cfg: PricingConfig = PRICING): n
 }
 
 export function parcelFare(distanceKm: number, cfg: PricingConfig = PRICING): number {
-  return floorTo(distanceKm * cfg.carPerKmPerSeat * cfg.parcelFactor, cfg.roundTo);
+  return floorTo(distanceKm * cfg.parcelPerKm, cfg.roundTo);
 }
 
 /** Ugo's own charge on a completed ride, billed to the passenger. */

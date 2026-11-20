@@ -18,20 +18,35 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
   same data). Unseen-first ordering, gradient/grey rings, and a full-screen viewer with
   segmented progress, tap/hold/swipe gestures, auto-advance (5s photo / up to 15s video),
   replies & reactions, per-viewer seen state, and a viewer list for the owner.
-  Photos can fill the screen or show whole against a dulled, blurred backdrop. Posts
-  are view-only by design (no download/save). The owner can edit the text, caption,
-  and text colour, or delete a story after posting. Create from camera/gallery (photo,
-  short video, or text + background) with a caption and a custom text colour; choose
-  a lifetime from **1 to 24 hours** (1h, 6h, 12h, 24h chips or a stepper). Each moment
-  has a comment thread; anyone can comment and delete only their own comment.
+  The viewer is edge-to-edge: photos open at their **true size** over a blurred copy
+  of themselves, never auto-zoomed or cropped. Viewers can pinch to enlarge (up to
+  4×) and drag to reposition, and a reset control (scan icon) restores true size.
+  Posts are view-only by design (no download/save). The owner can edit the text,
+  caption, and text colour, or delete a story after posting. Create from
+  camera/gallery (photo, short video, or text + background) with a caption and a
+  custom text colour; choose a lifetime from **1 to 24 hours** (1h, 6h, 12h, 24h
+  chips or a stepper).
 - **Ride Share** — a full-screen Dhaka map (pan/zoom, locate-me, live member markers,
   route polyline). Book a **Bike**, **Car**, or **Parcel** with pickup (current location,
   editable by search or drag-pin) and a Dhaka-only destination autocomplete. Car riders
   choose 1–4 seats (**Full car** = 4 seats). Live distance / ETA / fare quote in BDT
-  (৳) with a platform-charge notice. Parcels add receiver name & phone, size, weight,
-  note, and an optional photo.
+  (৳) with a platform-charge notice. Parcels add receiver name & phone, optional
+  office/room (for professor or office deliveries), size, weight, note, and an
+  optional photo.
 - **Fares that never round up** — bike ৳19/km, car ৳20/km per seat (full car =
-  4 × ৳20/km), rounded **down** to the nearest ৳5 (76.5 → 75, 90.5 → 90, 81.5 → 80).
+  4 × ৳20/km), parcels ৳14/km, all rounded **down** to the nearest ৳5 (76.5 → 75,
+  90.5 → 90, 81.5 → 80).
+- **Location on demand** — the app never asks for location at launch. The permission
+  prompt appears only when the rider opens the booking sheet (or taps "Turn on
+  location" during a live trip). While a trip is active the app follows the device
+  and streams both parties' positions to the admin as ride history.
+- **End ride & ratings** — from acceptance through arrival both parties see an **End**
+  button. Tapping it opens a "What's wrong?" note (optional) and confirms with a
+  "report sent" tick; ending at the destination (driver, after pickup) is a normal
+  completion, while ending mid-ride is flagged early with the reason. Either way both
+  phones get a "How was the ride? Tap to rate" prompt and each side can leave 1–5
+  stars plus optional feedback, once per ride. The recipient's profile rating becomes
+  the running average.
 - **Ugo platform charge** — ৳2 on rides under ৳50, ৳4 on ৳50–99, ৳5 from ৳100,
   billed to the passenger when the ride completes (parcels exempt). Unpaid charges
   accrue; after 10 unpaid rides the booking sheet warns the passenger, and the admin
@@ -39,7 +54,12 @@ The wordmark is `u` (yellow) · `go` (sky blue) · `!` (yellow).
 - **Admin console** — the demo admin account (Settings → Admin console) sees every
   member's completed rides (taken/given), earnings and unpaid Ugo charges, can message
   any member in-app, mark charges paid, and temporarily block or unblock an account.
-  Blocked accounts cannot book or accept rides until unblocked.
+  It also shows **live rides** with both parties' current positions on the map and an
+  expandable saved location history, plus a **ratings & feedback feed** (who rated whom,
+  stars and comments) so the admin can verify and act. Feedback is private to the
+  person who wrote it and the admin — the other party only sees the star score.
+  Blocked accounts cannot book or
+  accept rides until unblocked.
 - **Request lifecycle** — `open → taken → on the way → picked up → completed`
   (plus `cancelled` / `expired`). Open requests auto-expire after 10 minutes.
   The requester sees a "Searching…" pulse; once accepted they get the acceptor's card
@@ -120,9 +140,11 @@ the address belongs to you.
 **Try the full loop:** sign in as Rafi and request a ride → switch to Nusrat and accept
 it from the open feed → Rafi gets a notification and sees Nusrat's card + live location,
 and a chat thread opens between them. Sign in as a third account to see the request
-grey out to "Taken". Complete the ride to watch the platform charge appear, then
-sign in as the admin (`admin@ulab.demo`) to see rides taken/given, earnings and
-dues, message a member, mark charges paid, or block/unblock an account.
+grey out to "Taken". End the ride at the destination and both phones prompt for stars
+and feedback; leaving a "What's wrong?" note instead flags the ride as ended early.
+Then sign in as the admin (`admin@ulab.demo`) to see rides taken/given, earnings and
+dues, live and historical locations for both parties, every rating and comment,
+message a member, mark charges paid, or block/unblock an account.
 
 Demo mode seeds Dhaka rides/parcels, Moments, posts, likes, comments, and a conversation.
 The map is a self-contained schematic of Greater Dhaka (no API key needed) with real
@@ -192,7 +214,7 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
   each one is set to 1–24h) and viewer timing, notification categories,
   location/marker intervals, media compression targets.
 - `config/pricing.config.ts` — the fare model: bike ৳19/km, car ৳20/km per seat
-  (4 seats = full car), parcel share of the car fare, floor rounding to ৳5, the
+  (4 seats = full car), parcels ৳14/km, floor rounding to ৳5, the
   platform-charge tiers (৳2 / ৳4 / ৳5) and the 10-unpaid-ride reminder threshold.
   `config/pricing.ts` holds the maths (`bikeFare`, `carFare`, `parcelFare`,
   `platformChargeFor`, `quote`). All quotes render in BDT.
@@ -204,22 +226,24 @@ falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # jest — 96 tests across 8 suites (backend, pricing, platform
-                    #        charges/admin, search, tiles, blocking, recommendations,
-                    #        email validation, moments)
+npm test            # jest — 107 tests across 9 suites (backend, pricing, platform
+                    #        charges/admin, ratings & locations, search, tiles,
+                    #        blocking, recommendations, email validation, moments)
 npm run export:web  # static web build → dist/
 ```
 
 The test suite covers backend fan-out (excludes actor, respects mutes), atomic
 first-accept-wins, taken-only-requester notifications, auto-conversation creation,
-parcel lifecycle, request expiry, fares, Moment seen/expiry (custom 1–24h lifetimes,
-clamping, comment cleanup), Moment comments (author-only deletion), posts, chat read
-receipts (including idempotence), people/place search (prefix, exact-name narrowing,
-typo tolerance), map tile math, two-way blocking, ULAB email validation, the
-recommendation model (topic extraction, learning loop, dwell, ranking), floor
-rounding and per-seat car fares, and platform charges (single billing on
-completion, parcel exemption, the 10-unpaid-ride reminder, suspension blocking
-book/accept, and admin-only console actions).
+parcel lifecycle (including the receiver's office), request expiry, fares, Moment
+seen/expiry (custom 1–24h lifetimes, clamping), Moment edits and caption colour,
+posts, chat read receipts (including idempotence),
+people/place search (prefix, exact-name narrowing, typo tolerance), map tile math,
+two-way blocking, ULAB email validation, the recommendation model (topic extraction,
+learning loop, dwell, ranking), floor rounding and per-seat car fares, platform
+charges (single billing on completion, parcel exemption, the 10-unpaid-ride reminder,
+suspension blocking book/accept, admin-only console actions), and ride completion &
+ratings (early ends with reasons, one rating per participant, running-average profile
+rating, admin-only ratings feed, and location pings saved for both parties).
 
 ---
 

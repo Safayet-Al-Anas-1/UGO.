@@ -11,11 +11,11 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
-import { displayName, type Moment, type MomentComment, type Profile } from "@/lib/types";
+import { displayName, type Moment, type Profile } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
-import { useDataStore, blockedUserIds, profileById } from "@/stores/dataStore";
+import { useDataStore, profileById } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
 import { useInterestStore } from "@/stores/interestStore";
 import { toast } from "@/stores/toastStore";
@@ -23,7 +23,7 @@ import { toast } from "@/stores/toastStore";
 const REACTIONS = ["❤️", "😂", "👍", "🔥", "😮"];
 const TEXT_COLORS = ["#FFFFFF", "#0B1220", "#F5B921", "#FF5A5F", "#3BA5DB", "#34D399"];
 
-function VideoMoment({ uri, paused, fit, onEnded }: { uri: string; paused: boolean; fit: "cover" | "contain"; onEnded: () => void }) {
+function VideoMoment({ uri, paused, onEnded }: { uri: string; paused: boolean; onEnded: () => void }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = false;
     p.play();
@@ -36,13 +36,122 @@ function VideoMoment({ uri, paused, fit, onEnded }: { uri: string; paused: boole
     const sub = player.addListener("playToEnd", onEnded);
     return () => sub.remove();
   }, [player, onEnded]);
-  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit={fit} nativeControls={false} />;
+  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />;
+}
+
+const MAX_PHOTO_SCALE = 4;
+
+function touchDistance(touches: readonly { pageX: number; pageY: number }[]) {
+  const [a, b] = touches;
+  return Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY));
+}
+
+function MomentPhoto({
+  uri,
+  onAdjusted,
+  onGestureStart,
+  onGestureEnd,
+}: {
+  uri: string;
+  onAdjusted: (adjusted: boolean) => void;
+  onGestureStart: () => void;
+  onGestureEnd: () => void;
+}) {
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const box = useRef({ width: 0, height: 0 });
+  const state = useRef({
+    scale: 1,
+    offset: { x: 0, y: 0 },
+    startOffset: { x: 0, y: 0 },
+    pinch: null as null | { dist: number; scale: number },
+  });
+  const callbacks = useRef({ onAdjusted, onGestureStart, onGestureEnd });
+  useEffect(() => { callbacks.current = { onAdjusted, onGestureStart, onGestureEnd }; }, [onAdjusted, onGestureStart, onGestureEnd]);
+
+  // PanResponder handlers run at gesture time; the ref rule misreads the factory.
+  /* eslint-disable react-hooks/refs */
+  const pan = useMemo(() => {
+    const clampOffset = (p: { x: number; y: number }, s: number) => {
+      const maxX = (box.current.width * (s - 1)) / 2;
+      const maxY = (box.current.height * (s - 1)) / 2;
+      return {
+        x: Math.max(-maxX, Math.min(maxX, p.x)),
+        y: Math.max(-maxY, Math.min(maxY, p.y)),
+      };
+    };
+    const commitScale = (next: number) => {
+      state.current.scale = next;
+      const nextOffset = next <= 1.001 ? { x: 0, y: 0 } : clampOffset(state.current.offset, next);
+      state.current.offset = nextOffset;
+      setScale(next);
+      setOffset(nextOffset);
+      callbacks.current.onAdjusted(next > 1.001);
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: (e) => (e.nativeEvent.touches?.length ?? 0) >= 2 || state.current.scale > 1.001,
+      onMoveShouldSetPanResponder: (e) => (e.nativeEvent.touches?.length ?? 0) >= 2 || state.current.scale > 1.001,
+      onPanResponderGrant: (e) => {
+        callbacks.current.onGestureStart();
+        const touches = e.nativeEvent.touches ?? [];
+        if (touches.length >= 2) state.current.pinch = { dist: touchDistance(touches), scale: state.current.scale };
+        else state.current.startOffset = state.current.offset;
+      },
+      onPanResponderMove: (e, g) => {
+        const touches = e.nativeEvent.touches ?? [];
+        if (touches.length >= 2) {
+          const p = state.current.pinch;
+          if (!p) {
+            state.current.pinch = { dist: touchDistance(touches), scale: state.current.scale };
+            return;
+          }
+          commitScale(Math.max(1, Math.min(MAX_PHOTO_SCALE, p.scale * (touchDistance(touches) / p.dist))));
+          return;
+        }
+        if (state.current.pinch || state.current.scale <= 1.001) return;
+        const next = clampOffset({ x: state.current.startOffset.x + g.dx, y: state.current.startOffset.y + g.dy }, state.current.scale);
+        state.current.offset = next;
+        setOffset(next);
+      },
+      onPanResponderRelease: () => {
+        state.current.pinch = null;
+        callbacks.current.onGestureEnd();
+      },
+      onPanResponderTerminate: () => {
+        state.current.pinch = null;
+        callbacks.current.onGestureEnd();
+      },
+    });
+  }, []);
+  /* eslint-enable react-hooks/refs */
+
+  return (
+    <View
+      style={StyleSheet.absoluteFill}
+      onLayout={(e) => { box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height }; }}
+      {...pan.panHandlers}
+    >
+      {/* True-size photo, with a blurred copy filling the rest of the screen. */}
+      <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={32} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(4,8,18,0.55)" }]} />
+      <View style={[StyleSheet.absoluteFill, { transform: [{ translateX: offset.x }, { translateY: offset.y }, { scale }] }]} pointerEvents="none">
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+      </View>
+    </View>
+  );
 }
 
 export function MomentViewerHost() {
   const open = useMomentViewerStore((s) => s.open);
   return (
-    <Modal visible={open} animationType="fade" transparent={false} onRequestClose={() => useMomentViewerStore.getState().close()}>
+    <Modal
+      visible={open}
+      animationType="fade"
+      transparent={false}
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={() => useMomentViewerStore.getState().close()}
+    >
       {open ? <Viewer /> : null}
     </Modal>
   );
@@ -96,7 +205,8 @@ function Viewer() {
   const [showViewers, setShowViewers] = useState(false);
   const [viewers, setViewers] = useState<{ profile: Profile | null; at: string }[]>([]);
   const [sending, setSending] = useState(false);
-  const [fitMode, setFitMode] = useState<"fill" | "fit">("fill");
+  const [photoAdjusted, setPhotoAdjusted] = useState(false);
+  const [photoReset, setPhotoReset] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
@@ -104,13 +214,6 @@ function Viewer() {
   const [editColor, setEditColor] = useState(TEXT_COLORS[0]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [showComments, setShowComments] = useState(false);
-  const [comments, setComments] = useState<MomentComment[]>([]);
-  const [commentsLoading, setCommentsLoading] = useState(false);
-  const [commentText, setCommentText] = useState("");
-  const [commentBusy, setCommentBusy] = useState(false);
-  const blocks = useDataStore((s) => s.blocks);
-  const hidden = useMemo(() => blockedUserIds(blocks, actorId), [blocks, actorId]);
 
   const current = playlist[index] ?? null;
   const currentId = current?.id ?? null;
@@ -130,6 +233,7 @@ function Viewer() {
       setUserId(nextUser);
       setIndex(0);
       setProgress(0);
+      setPhotoAdjusted(false);
       progressRef.current = 0;
     } else if (dir === 1) {
       close();
@@ -138,6 +242,7 @@ function Viewer() {
 
   const next = useCallback(() => {
     setProgress(0);
+    setPhotoAdjusted(false);
     progressRef.current = 0;
     if (index < playlist.length - 1) setIndex((i) => i + 1);
     else gotoMember(1);
@@ -145,6 +250,7 @@ function Viewer() {
 
   const prev = useCallback(() => {
     setProgress(0);
+    setPhotoAdjusted(false);
     progressRef.current = 0;
     if (index > 0) setIndex((i) => i - 1);
     else gotoMember(-1);
@@ -159,7 +265,7 @@ function Viewer() {
   // It also freezes while an owner overlay is open so edit/delete can't hit
   // a moment that auto-advanced underneath the sheet.
   useEffect(() => {
-    if (paused || menuOpen || editing || confirmDelete || showViewers || showComments || !currentId) return;
+    if (paused || menuOpen || editing || confirmDelete || showViewers || !currentId) return;
     const start = Date.now() - getProgress() * duration * 1000;
     const id = setInterval(() => {
       const p = Math.min(1, (Date.now() - start) / 1000 / duration);
@@ -171,7 +277,7 @@ function Viewer() {
       }
     }, 50);
     return () => clearInterval(id);
-  }, [paused, menuOpen, editing, confirmDelete, showViewers, showComments, currentId, duration, next, getProgress, current, isOwner, actorId]);
+  }, [paused, menuOpen, editing, confirmDelete, showViewers, currentId, duration, next, getProgress, current, isOwner, actorId]);
 
   // Gesture state lives in a ref; handlers reach it through deferred callbacks only.
   const gesture = useRef({ x: 0, y: 0, time: 0, moved: false });
@@ -269,37 +375,6 @@ function Viewer() {
     }
   }
 
-  async function openComments() {
-    if (!current) return;
-    setShowComments(true);
-    setCommentsLoading(true);
-    try {
-      setComments(await backend.listMomentComments(current.id));
-    } finally {
-      setCommentsLoading(false);
-    }
-  }
-
-  async function sendComment() {
-    if (!current || !actorId || !commentText.trim() || commentBusy) return;
-    setCommentBusy(true);
-    try {
-      const comment = await backend.addMomentComment(actorId, current.id, commentText);
-      if (comment) {
-        setComments((list) => [...list, comment]);
-        setCommentText("");
-      }
-    } finally {
-      setCommentBusy(false);
-    }
-  }
-
-  async function removeComment(commentId: string) {
-    if (!actorId) return;
-    const ok = await backend.deleteMomentComment(actorId, commentId);
-    if (ok) setComments((list) => list.filter((c) => c.id !== commentId));
-  }
-
   if (!current) {
     return (
       <View style={[styles.root, { alignItems: "center", justifyContent: "center" }]}>
@@ -311,27 +386,22 @@ function Viewer() {
 
   const bg = current.bg_color ?? "#1E56C8";
   const textColor = current.text_color ?? colors.white;
-  const visibleComments = comments.filter((c) => !hidden.has(c.user_id));
 
   return (
     <View style={styles.root} {...pan.panHandlers}>
       {/* Media layer */}
       {current.media === "photo" && current.media_path ? (
-        <View style={StyleSheet.absoluteFill}>
-          {fitMode === "fit" ? (
-            <>
-              <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={26} />
-              <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(6,10,20,0.55)" }]} />
-              <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="contain" />
-            </>
-          ) : (
-            <Image source={{ uri: current.media_path }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          )}
-        </View>
+        <MomentPhoto
+          key={`${current.id}:${photoReset}`}
+          uri={current.media_path}
+          onAdjusted={setPhotoAdjusted}
+          onGestureStart={() => setPaused(true)}
+          onGestureEnd={() => setPaused(false)}
+        />
       ) : current.media === "video" && current.media_path ? (
         <View style={StyleSheet.absoluteFill}>
           <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.navy }]} />
-          <VideoMoment uri={current.media_path} paused={paused} fit={fitMode === "fit" ? "contain" : "cover"} onEnded={next} />
+          <VideoMoment uri={current.media_path} paused={paused} onEnded={next} />
         </View>
       ) : (
         <LinearGradient colors={[bg, shade(bg)]} style={[StyleSheet.absoluteFill, styles.textLayer]}>
@@ -357,22 +427,14 @@ function Viewer() {
           <Text style={styles.ownerName}>{displayName(owner)}{isOwner ? " · " + t("moments.yourMoment") : ""}</Text>
           <Text style={styles.time}>{timeAgo(current.created_at, t)}{current.edited_at ? ` · ${t("common.edited")}` : ""}</Text>
         </View>
-        <Pressable
-          onPress={() => void openComments()}
-          style={styles.headerBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t("moments.comments")}
-        >
-          <Ionicons name="chatbubble-outline" size={18} color={colors.white} />
-        </Pressable>
-        {current.media !== "text" ? (
+        {current.media === "photo" && photoAdjusted ? (
           <Pressable
-            onPress={() => setFitMode((m) => (m === "fill" ? "fit" : "fill"))}
+            onPress={() => { setPhotoAdjusted(false); setPhotoReset((n) => n + 1); }}
             style={styles.headerBtn}
             accessibilityRole="button"
-            accessibilityLabel={fitMode === "fill" ? t("moments.fitContain") : t("moments.fitFill")}
+            accessibilityLabel={t("moments.resetPhoto")}
           >
-            <Ionicons name={fitMode === "fill" ? "contract-outline" : "expand-outline"} size={18} color={colors.white} />
+            <Ionicons name="scan-outline" size={18} color={colors.white} />
           </Pressable>
         ) : null}
         {isOwner ? (
@@ -442,72 +504,6 @@ function Viewer() {
                 </View>
               ))}
             </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* Comments */}
-      <Modal visible={showComments} transparent animationType="slide" onRequestClose={() => setShowComments(false)}>
-        <Pressable style={styles.sheetScrim} onPress={() => setShowComments(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>
-              {t("moments.comments")}{visibleComments.length > 0 ? ` · ${visibleComments.length}` : ""}
-            </Text>
-            {commentsLoading ? (
-              <ActivityIndicator color={colors.primary} />
-            ) : (
-              <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
-                {visibleComments.length === 0 ? <Text style={styles.emptyText}>{t("moments.noComments")}</Text> : null}
-                {visibleComments.map((comment) => {
-                  const author = profileById(profiles, comment.user_id);
-                  return (
-                    <View key={comment.id} style={styles.commentRow}>
-                      <Avatar profile={author} size={36} />
-                      <View style={styles.commentBody}>
-                        <Text style={styles.commentName}>{displayName(author)}</Text>
-                        <Text style={styles.commentText}>{comment.text}</Text>
-                        <Text style={styles.commentTime}>{timeAgo(comment.created_at, t)}</Text>
-                      </View>
-                      {comment.user_id === actorId ? (
-                        <Pressable
-                          onPress={() => void removeComment(comment.id)}
-                          accessibilityRole="button"
-                          accessibilityLabel={t("moments.deleteComment")}
-                          style={styles.commentDelete}
-                        >
-                          <Ionicons name="trash-outline" size={18} color={colors.danger} />
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            )}
-            <View style={styles.commentInputRow}>
-              <TextInput
-                value={commentText}
-                onChangeText={setCommentText}
-                placeholder={t("moments.addComment")}
-                placeholderTextColor={colors.textMuted}
-                style={styles.commentInput}
-                maxLength={200}
-                onSubmitEditing={() => void sendComment()}
-              />
-              <Pressable
-                onPress={() => void sendComment()}
-                disabled={!commentText.trim() || commentBusy}
-                style={[styles.commentSend, (!commentText.trim() || commentBusy) && styles.editDisabled]}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.send")}
-              >
-                {commentBusy ? (
-                  <ActivityIndicator size="small" color={colors.white} />
-                ) : (
-                  <Ionicons name="send" size={18} color={colors.white} />
-                )}
-              </Pressable>
-            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -646,18 +642,6 @@ const styles = StyleSheet.create({
   viewerName: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.text },
   viewerTime: { fontSize: 12, color: colors.textMuted },
   headerBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
-  commentRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, paddingVertical: spacing.sm },
-  commentBody: { flex: 1, gap: 2 },
-  commentName: { fontSize: 14, fontWeight: "800", color: colors.text },
-  commentText: { fontSize: 14, color: colors.text, lineHeight: 19 },
-  commentTime: { fontSize: 11, color: colors.textMuted },
-  commentDelete: { padding: spacing.xs },
-  commentInputRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
-  commentInput: {
-    flex: 1, height: 44, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border,
-    paddingHorizontal: spacing.lg, fontSize: 14, color: colors.text, backgroundColor: colors.surfaceAlt,
-  },
-  commentSend: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
   editColors: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   editColor: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: colors.border },
   editColorActive: { borderColor: colors.primary, transform: [{ scale: 1.08 }] },

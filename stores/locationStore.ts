@@ -22,6 +22,7 @@ type LocationState = {
   error: "unavailable" | "watch-failed" | null;
   init: () => Promise<void>;
   locate: () => Promise<LatLng | null>;
+  watch: () => Promise<boolean>;
   setTracking: (on: boolean) => Promise<boolean>;
   refreshLabel: (p: LatLng) => Promise<void>;
 };
@@ -197,6 +198,21 @@ export const useLocationStore = create<LocationState>((set, get) => ({
     } catch {
       set({ locating: false, error: "unavailable" });
       return null;
+    }
+  },
+
+  // Follow the device while a trip is active without changing the saved tracking preference.
+  watch: async () => {
+    if (watchSub) return true;
+    try {
+      const perm = await getPermission(false);
+      if (!perm.granted) return false;
+      set({ permission: "granted" });
+      await startWatch(set);
+      return true;
+    } catch {
+      set({ error: "watch-failed" });
+      return false;
     }
   },
 
