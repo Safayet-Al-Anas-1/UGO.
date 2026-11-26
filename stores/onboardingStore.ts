@@ -11,9 +11,10 @@ export interface OnboardingDraft {
   address: string;
   email: string;
   emailVerified: boolean;
-  idCardUri: string | null;
-  selfieUris: string[];
-  verificationStatus: "idle" | "capturing" | "submitting" | "pending" | "verified" | "rejected";
+  password: string;
+  /** ULAB student card, front and back. No selfie or face photo is collected. */
+  idFrontUri: string | null;
+  idBackUri: string | null;
 }
 
 interface OnboardingState extends OnboardingDraft {
@@ -27,9 +28,8 @@ const initial: OnboardingDraft = {
   step: 0,
   avatarUri: null,
   firstName: "", middleName: "", lastName: "",
-  universityId: "", phone: "", address: "", email: "", emailVerified: false,
-  idCardUri: null, selfieUris: [],
-  verificationStatus: "idle",
+  universityId: "", phone: "", address: "", email: "", emailVerified: false, password: "",
+  idFrontUri: null, idBackUri: null,
 };
 
 export const useOnboardingStore = create<OnboardingState>((set) => ({

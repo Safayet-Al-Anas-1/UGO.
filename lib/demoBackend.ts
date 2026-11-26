@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { APP_CONFIG } from "@/config/app.config";
 import { bikeFare, carFare, parcelFare, platformChargeFor, clampSeats, PRICING } from "@/config/pricing";
 import { estimateRoute, routePath, type LatLng } from "./dhaka";
+import { hashPassword, makeSalt } from "./password";
 import type {
   AdminRideSummary,
   AdminUserSummary,
@@ -10,10 +11,14 @@ import type {
   CommentLike,
   Conversation,
   ConversationMember,
+  Follow,
+  MediaKind,
   Message,
   MessageAttachmentKind,
+  MessageReplyContext,
   Moment,
   MomentView,
+  MomentVisibility,
   NotificationCategory,
   ParcelDetails,
   PlatformCharge,
@@ -30,6 +35,8 @@ import type {
   RideRequest,
   ServiceType,
   UserSettings,
+  Verification,
+  VerificationStatus,
 } from "./types";
 
 // Shares the same persisted store as the demo auth client so profiles stay in sync.
@@ -38,7 +45,9 @@ const SEED_FLAG = "ugo.demo.seeded.v2";
 
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
-export type BackendEvent = { scope: string };
+// A mutation event can carry the single ride it changed, so subscribers patch that
+// one row instead of refetching every table.
+export type BackendEvent = { scope: string; request?: RideRequest };
 type Listener = (e: BackendEvent) => void;
 
 const listeners = new Set<Listener>();
@@ -55,14 +64,27 @@ async function writeTables(t: Tables) {
   await AsyncStorage.setItem(TABLES_KEY, JSON.stringify(t));
 }
 
+const DB_TRACE = typeof __DEV__ !== "undefined" && __DEV__;
+
 // Serialize all read-modify-write operations so accept/fan-out are atomic in-process.
 let chain: Promise<unknown> = Promise.resolve();
-function withDb<T>(fn: (t: Tables) => T | Promise<T>, scope = "all"): Promise<T> {
+function withDb<T>(fn: (t: Tables) => T | Promise<T>, scope = "all", requestId?: string): Promise<T> {
   const run = chain.then(async () => {
+    const t0 = Date.now();
     const t = await readTables();
+    const t1 = Date.now();
     const result = await fn(t);
+    const t2 = Date.now();
     await writeTables(t);
-    listeners.forEach((l) => l({ scope }));
+    const t3 = Date.now();
+    const request = requestId
+      ? arr<RideRequest>(t, "requests").find((r) => r.id === requestId)
+      : undefined;
+    listeners.forEach((l) => l({ scope, request }));
+    if (DB_TRACE && requestId) {
+      // eslint-disable-next-line no-console
+      console.log(`[ugo:db] ${scope} read=${t1 - t0}ms mutate=${t2 - t1}ms write=${t3 - t2}ms notify=${Date.now() - t3}ms`);
+    }
     return result;
   });
   chain = run.catch(() => undefined);
@@ -136,6 +158,91 @@ function memberProfile(m: DemoMember): Profile {
 }
 
 // Demo tables seeded before phone/address existed keep working after an update.
+const DEMO_PASSWORD = "ugo12345";
+const DEMO_BIOS: Record<string, string> = {
+  [DEMO_MEMBERS[0].id]: "CSE junior · library regular · always up for a ride share.",
+  [DEMO_MEMBERS[1].id]: "BBA final year · bike rider · Dhaka mornings.",
+  [DEMO_MEMBERS[2].id]: "EEE · campus shuttle survivor · chai enthusiast.",
+  [DEMO_MEMBERS[3].id]: "Football club · Mirpur to campus daily.",
+  [DEMO_ADMIN.id]: "Keeping Ugo! running for ULAB.",
+};
+const SEED_POST_IMAGE = "https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=640&q=70";
+
+// Social graph, bios, credentials and one sample reply so the new profile/inbox
+// screens have data on installs that were seeded before this feature existed.
+async function backfillDemoSocial(): Promise<void> {
+  const t = await readTables();
+  let changed = false;
+  const profiles = (t.profiles ?? []) as unknown as Profile[];
+  for (const m of [...DEMO_MEMBERS, DEMO_ADMIN]) {
+    const p = profiles.find((x) => x.id === m.id);
+    if (p && !p.bio) { p.bio = DEMO_BIOS[m.id] ?? null; changed = true; }
+  }
+
+  const follows = (t.follows ??= []) as unknown as Follow[];
+  for (const a of DEMO_MEMBERS) {
+    for (const b of DEMO_MEMBERS) {
+      if (a.id === b.id) continue;
+      if (!follows.some((f) => f.follower_id === a.id && f.following_id === b.id)) {
+        follows.push({ follower_id: a.id, following_id: b.id, created_at: now() });
+        changed = true;
+      }
+    }
+  }
+
+  const credentials = (t.credentials ??= []);
+  for (const m of [...DEMO_MEMBERS, DEMO_ADMIN]) {
+    if (!credentials.some((c) => c.user_id === m.id)) {
+      const salt = makeSalt();
+      credentials.push({ user_id: m.id, salt, hash: hashPassword(DEMO_PASSWORD, salt), updated_at: now() });
+      changed = true;
+    }
+  }
+
+  const moments = (t.moments ?? []) as unknown as Moment[];
+  const firstMoment = moments.find((m) => m.user_id === DEMO_MEMBERS[0].id);
+  if (firstMoment) {
+    const views = (t.moment_views ??= []) as unknown as MomentView[];
+    if (!views.some((v) => v.moment_id === firstMoment.id && v.viewer_id === DEMO_MEMBERS[1].id)) {
+      views.push({ moment_id: firstMoment.id, viewer_id: DEMO_MEMBERS[1].id, viewed_at: now(), reaction: "❤️" });
+      changed = true;
+    }
+  }
+
+  const posts = (t.posts ?? []) as unknown as Post[];
+  const firstPost = posts.find((p) => p.user_id === DEMO_MEMBERS[0].id);
+  if (firstPost) {
+    if (!firstPost.image_paths?.length) { firstPost.image_paths = [SEED_POST_IMAGE]; changed = true; }
+    const conversations = (t.conversations ?? []) as unknown as Conversation[];
+    const members = (t.conversation_members ?? []) as unknown as ConversationMember[];
+    const conv = conversations.find((c) => {
+      const ids = members.filter((m) => m.conversation_id === c.id).map((m) => m.user_id);
+      return ids.includes(DEMO_MEMBERS[0].id) && ids.includes(DEMO_MEMBERS[1].id);
+    });
+    if (conv) {
+      const messages = (t.messages ??= []) as unknown as Message[];
+      if (!messages.some((m) => m.reply_to_id === firstPost.id && m.reply_to_type === "post")) {
+        messages.push({
+          id: uid("msg"),
+          conversation_id: conv.id,
+          sender_id: DEMO_MEMBERS[1].id,
+          text: "Is this the CSE305 group? Count me in!",
+          image_path: null,
+          reply_to_type: "post",
+          reply_to_id: firstPost.id,
+          reply_excerpt: firstPost.text.slice(0, 90),
+          reply_thumb: firstPost.image_paths[0] ?? null,
+          created_at: now(),
+          read_by: [DEMO_MEMBERS[1].id],
+        });
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) await writeTables(t);
+}
+
 async function backfillDemoContacts(): Promise<void> {
   const t = await readTables();
   const profiles = (t.profiles ?? []) as unknown as Profile[];
@@ -195,6 +302,21 @@ function sweepExpired(t: Tables) {
   t.moments = moments as unknown as Row[];
 }
 
+// Student ID images are sensitive: an approved review clears them immediately,
+// and anything older than 30 days is cleared whether or not it was reviewed.
+const ID_IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+function purgeIdImages(t: Tables) {
+  const rows = (t.verifications ?? []) as unknown as Verification[];
+  const cutoff = Date.now() - ID_IMAGE_TTL_MS;
+  for (const row of rows) {
+    const expired = new Date(row.created_at).getTime() < cutoff;
+    if (row.status === "approved" || expired) {
+      if (row.id_card_front_path) row.id_card_front_path = "";
+      if (row.id_card_back_path) row.id_card_back_path = "";
+    }
+  }
+}
+
 function fareFor(service: ServiceType, distanceKm: number, seats = 1): number {
   if (service === "bike") return bikeFare(distanceKm);
   if (service === "parcel") return parcelFare(distanceKm);
@@ -224,6 +346,7 @@ class DemoBackend {
     if (flagged) {
       await backfillDemoContacts();
       await this.ensureAdminProfile();
+      await backfillDemoSocial();
       return;
     }
     await withDb((t) => {
@@ -316,6 +439,7 @@ class DemoBackend {
     }, "all");
     await AsyncStorage.setItem(SEED_FLAG, "1");
     await this.ensureAdminProfile();
+    await backfillDemoSocial();
   }
 
   // Runs on every boot, outside the v2 seed flag, so existing installs gain the operator
@@ -342,12 +466,200 @@ class DemoBackend {
     return arr<Profile>(t, "profiles").find((p) => p.id === id) ?? null;
   }
 
+  async updateProfile(
+    actorId: string,
+    patch: { first_name?: string; last_name?: string; bio?: string | null; phone?: string; avatar_path?: string | null },
+  ): Promise<Profile | null> {
+    return withDb((t) => {
+      const profile = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
+      if (!profile) return null;
+      if (patch.first_name !== undefined) profile.first_name = patch.first_name.trim();
+      if (patch.last_name !== undefined) profile.last_name = patch.last_name.trim();
+      if (patch.bio !== undefined) profile.bio = patch.bio?.trim() || null;
+      if (patch.phone !== undefined) profile.phone = patch.phone;
+      if (patch.avatar_path !== undefined) profile.avatar_path = patch.avatar_path;
+      return profile;
+    }, "profiles");
+  }
+
+  // ---- Student ID verification (front + back only, no selfie) ----
+  // ID images live in the PRIVATE `id-cards` bucket and are only readable by the
+  // owner and admins. They are purged when the review is approved and after 30
+  // days at the latest, so a copy never lingers on the device or in the bucket.
+  async getVerification(userId: string): Promise<Verification | null> {
+    return withDb((t) => {
+      purgeIdImages(t);
+      return arr<Verification>(t, "verifications").find((v) => v.user_id === userId) ?? null;
+    }, "verifications");
+  }
+
+  async submitVerification(
+    actorId: string,
+    input: { id_card_front_path: string; id_card_back_path: string },
+  ): Promise<Verification> {
+    return withDb((t) => {
+      const rows = (t.verifications ??= []) as unknown as Verification[];
+      const existing = rows.find((v) => v.user_id === actorId);
+      if (existing) {
+        existing.id_card_front_path = input.id_card_front_path;
+        existing.id_card_back_path = input.id_card_back_path;
+        existing.status = "pending";
+        existing.reviewer_notes = null;
+        existing.reviewed_at = null;
+        existing.created_at = now();
+        return existing;
+      }
+      const row: Verification = {
+        id: uid("ver"),
+        user_id: actorId,
+        id_card_front_path: input.id_card_front_path,
+        id_card_back_path: input.id_card_back_path,
+        status: "pending",
+        reviewer_notes: null,
+        reviewed_at: null,
+        created_at: now(),
+      };
+      rows.push(row);
+      return row;
+    }, "verifications");
+  }
+
+  async listVerifications(adminId: string): Promise<Verification[]> {
+    return withDb((t) => {
+      if (!this.isAdmin(t, adminId)) return [];
+      purgeIdImages(t);
+      return [...arr<Verification>(t, "verifications")].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    }, "verifications");
+  }
+
+  async reviewVerification(
+    adminId: string,
+    userId: string,
+    status: Exclude<VerificationStatus, "pending">,
+    reason?: string | null,
+  ): Promise<boolean> {
+    return withDb((t) => {
+      if (!this.isAdmin(t, adminId)) return false;
+      const row = arr<Verification>(t, "verifications").find((v) => v.user_id === userId);
+      if (!row) return false;
+      row.status = status;
+      row.reviewer_notes = status === "rejected" ? (reason ?? "").trim() || null : null;
+      row.reviewed_at = now();
+      // Approved means the images have done their job — delete them right away.
+      if (status === "approved") {
+        row.id_card_front_path = "";
+        row.id_card_back_path = "";
+      }
+      (t.notifications ??= []).push({
+        id: uid("ntf"),
+        user_id: userId,
+        actor_id: adminId,
+        category: "system",
+        text:
+          status === "approved"
+            ? "Your ULAB student ID was approved. Welcome to Ugo!"
+            : `Your student ID could not be verified${row.reviewer_notes ? `: ${row.reviewer_notes}` : "."} Please upload it again.`,
+        target_type: "post",
+        target_id: "",
+        read: false,
+        created_at: now(),
+      } as Row);
+      return true;
+    }, "verifications");
+  }
+
+  async setPassword(actorId: string, password: string): Promise<void> {
+    await withDb((t) => {
+      const salt = makeSalt();
+      const entry = { user_id: actorId, salt, hash: hashPassword(password, salt), updated_at: now() };
+      const rows = (t.credentials ??= []);
+      const i = rows.findIndex((r) => r.user_id === actorId);
+      if (i >= 0) rows[i] = entry as Row;
+      else rows.push(entry as Row);
+    }, "profiles");
+  }
+
+  async hasPassword(actorId: string): Promise<boolean> {
+    const t = await readTables();
+    return arr<Row>(t, "credentials").some((r) => r.user_id === actorId);
+  }
+
+  async verifyPassword(actorId: string, password: string): Promise<boolean> {
+    const t = await readTables();
+    const entry = arr<Row>(t, "credentials").find((r) => r.user_id === actorId);
+    if (!entry) return false;
+    return entry.hash === hashPassword(password, String(entry.salt));
+  }
+
+  // Removes every row the account owns. Demo mode signs the user out afterwards.
+  async deleteAccount(actorId: string, password?: string): Promise<boolean> {
+    const snapshot = await readTables();
+    const entry = arr<Row>(snapshot, "credentials").find((r) => r.user_id === actorId);
+    if (entry && !password) return false;
+    if (entry && entry.hash !== hashPassword(password ?? "", String(entry.salt))) return false;
+    const ownedConversations = new Set(
+      arr<ConversationMember>(snapshot, "conversation_members")
+        .filter((m) => m.user_id === actorId)
+        .map((m) => m.conversation_id),
+    );
+    const ownedPosts = new Set(arr<Post>(snapshot, "posts").filter((p) => p.user_id === actorId).map((p) => p.id));
+    const ownedMoments = new Set(arr<Moment>(snapshot, "moments").filter((m) => m.user_id === actorId).map((m) => m.id));
+
+    await withDb((t) => {
+      t.profiles = arr<Profile>(t, "profiles").filter((p) => p.id !== actorId) as unknown as Row[];
+      t.verifications = arr<Row>(t, "verifications").filter((v) => v.user_id !== actorId);
+      t.requests = arr<RideRequest>(t, "requests").filter((r) => r.requester_id !== actorId && r.acceptor_id !== actorId) as unknown as Row[];
+      t.moments = arr<Moment>(t, "moments").filter((m) => m.user_id !== actorId) as unknown as Row[];
+      t.moment_views = arr<MomentView>(t, "moment_views").filter((v) => v.viewer_id !== actorId && !ownedMoments.has(v.moment_id)) as unknown as Row[];
+      t.posts = arr<Post>(t, "posts").filter((p) => p.user_id !== actorId) as unknown as Row[];
+      t.post_likes = arr<PostLike>(t, "post_likes").filter((l) => l.user_id !== actorId && !ownedPosts.has(l.post_id)) as unknown as Row[];
+      const removedCommentIds = new Set(arr<PostComment>(t, "post_comments").filter((c) => c.user_id === actorId || ownedPosts.has(c.post_id)).map((c) => c.id));
+      t.post_comments = arr<PostComment>(t, "post_comments").filter((c) => !removedCommentIds.has(c.id)) as unknown as Row[];
+      t.comment_likes = arr<CommentLike>(t, "comment_likes").filter((l) => l.user_id !== actorId && !removedCommentIds.has(l.comment_id)) as unknown as Row[];
+      t.blocks = arr<Block>(t, "blocks").filter((b) => b.blocker_id !== actorId && b.blocked_id !== actorId) as unknown as Row[];
+      t.follows = arr<Follow>(t, "follows").filter((f) => f.follower_id !== actorId && f.following_id !== actorId) as unknown as Row[];
+      t.notifications = arr<AppNotification>(t, "notifications").filter((n) => n.user_id !== actorId && n.actor_id !== actorId) as unknown as Row[];
+      t.conversations = arr<Conversation>(t, "conversations").filter((c) => !ownedConversations.has(c.id)) as unknown as Row[];
+      t.conversation_members = arr<ConversationMember>(t, "conversation_members").filter((m) => m.user_id !== actorId) as unknown as Row[];
+      t.messages = arr<Message>(t, "messages").filter((m) => m.sender_id !== actorId && !ownedConversations.has(m.conversation_id)) as unknown as Row[];
+      t.settings = arr<UserSettings>(t, "settings").filter((s) => s.user_id !== actorId) as unknown as Row[];
+      t.platform_charges = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id !== actorId) as unknown as Row[];
+      t.ride_ratings = arr<RideRating>(t, "ride_ratings").filter((r) => r.rater_id !== actorId && r.ratee_id !== actorId) as unknown as Row[];
+      t.ride_locations = arr<RideLocationPing>(t, "ride_locations").filter((p) => p.user_id !== actorId) as unknown as Row[];
+      t.credentials = arr<Row>(t, "credentials").filter((r) => r.user_id !== actorId);
+    }, "all");
+    return true;
+  }
+
+  // ---- Follows ----
+  async followUser(actorId: string, targetId: string): Promise<void> {
+    if (actorId === targetId) return;
+    await withDb((t) => {
+      const follows = arr<Follow>(t, "follows");
+      if (!follows.some((f) => f.follower_id === actorId && f.following_id === targetId)) {
+        (t.follows ??= []).push({ follower_id: actorId, following_id: targetId, created_at: now() } as Row);
+      }
+    }, "follows");
+  }
+  async unfollowUser(actorId: string, targetId: string): Promise<void> {
+    await withDb((t) => {
+      const follows = arr<Follow>(t, "follows");
+      const i = follows.findIndex((f) => f.follower_id === actorId && f.following_id === targetId);
+      if (i >= 0) follows.splice(i, 1);
+    }, "follows");
+  }
+  async listFollows(): Promise<Follow[]> {
+    const t = await readTables();
+    return arr<Follow>(t, "follows");
+  }
+
   // ---- Requests ----
   async listRequests(): Promise<RideRequest[]> {
-    return withDb((t) => {
-      sweepExpired(t);
-      return [...arr<RideRequest>(t, "requests")].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    }, "requests");
+    // Read-only on purpose: a query must not write the store or emit an event, or
+    // each dataStore.refresh() would schedule the next refresh forever.
+    const t = await readTables();
+    sweepExpired(t);
+    return [...arr<RideRequest>(t, "requests")].sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   async getRequest(id: string): Promise<RideRequest | null> {
     const t = await readTables();
@@ -357,7 +669,6 @@ class DemoBackend {
   async createRequest(actorId: string, input: CreateRequestInput): Promise<RideRequest> {
     return withDb((t) => {
       const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
-      if (actor?.suspended) throw new Error("suspended");
       const { distanceKm, durationMin } = estimateRoute(input.pickup, input.destination);
       const seats = input.service === "car" ? clampSeats(input.seats ?? 1) : null;
       const req: RideRequest = {
@@ -431,16 +742,27 @@ class DemoBackend {
       this.recordInitialPings(t, req);
       this.startTripSimulation(req.id);
       return { ok: true, request: req, conversationId: convId };
-    }, "requests");
+      // "+" also refreshes chat/notification lists; the ride itself is patched in place.
+    }, "requests+chats", requestId);
   }
 
+  // One round trip, idempotent: a second cancel of an already-cancelled request is a
+  // success with no write and no event, so a double tap cannot double-apply.
   async cancelRequest(actorId: string, requestId: string): Promise<{ ok: boolean; rebroadcast?: boolean }> {
-    return withDb((t) => {
+    const started = Date.now();
+    const snapshot = await readTables();
+    const before = arr<RideRequest>(snapshot, "requests").find((r) => r.id === requestId);
+    if (!before) return { ok: false };
+    if (before.requester_id !== actorId && before.acceptor_id !== actorId) return { ok: false };
+    if (before.status === "cancelled") return { ok: true, rebroadcast: false };
+
+    const result = await withDb((t) => {
       const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
       if (!req) return { ok: false };
       const isAcceptor = req.acceptor_id === actorId;
       const isRequester = req.requester_id === actorId;
       if (!isAcceptor && !isRequester) return { ok: false };
+      if (req.status === "cancelled") return { ok: true, rebroadcast: false };
       this.stopTripSimulation(req.id);
       if (isAcceptor && (req.status === "taken" || req.status === "on_the_way")) {
         // Acceptor cancels → return to open and rebroadcast to everyone.
@@ -459,9 +781,15 @@ class DemoBackend {
         }));
         return { ok: true, rebroadcast: true };
       }
+      if (!["open", "taken", "on_the_way"].includes(req.status)) return { ok: false };
       req.status = "cancelled";
       return { ok: true };
-    }, "requests");
+    }, "requests", requestId);
+    if (DB_TRACE) {
+      // eslint-disable-next-line no-console
+      console.log(`[ugo:cancel] total=${Date.now() - started}ms`);
+    }
+    return result;
   }
 
   async advanceRequest(actorId: string, requestId: string, status: "on_the_way" | "picked_up" | "completed"): Promise<{ ok: boolean }> {
@@ -482,19 +810,11 @@ class DemoBackend {
       }
       const acceptor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const name = acceptor ? acceptor.first_name : "Your driver";
-      let msg = status === "on_the_way" ? `${name} is on the way` : status === "picked_up" ? `${name} picked up your ${req.service === "parcel" ? "parcel" : "ride"}` : `Trip completed — thanks for riding with Ugo!`;
-      if (addedCharge !== null) msg += ` A ${addedCharge} TK platform charge was added to your account.`;
+      const msg = status === "on_the_way" ? `${name} is on the way` : status === "picked_up" ? `${name} picked up your ${req.service === "parcel" ? "parcel" : "ride"}` : `Trip completed — thanks for riding with Ugo!`;
       (t.notifications ??= []).push({ id: uid("ntf"), user_id: req.requester_id, actor_id: actorId, category: "request_taken", text: msg, target_type: "request", target_id: req.id, read: false, created_at: now() } as Row);
-      if (addedCharge !== null && unpaidCount >= PRICING.reminderAfterUnpaidRides && unpaidCount % PRICING.reminderAfterUnpaidRides === 0) {
-        const due = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).reduce((sum, c) => sum + c.amount, 0);
-        (t.notifications ??= []).push({
-          id: uid("ntf"), user_id: req.requester_id, actor_id: req.requester_id, category: "system",
-          text: `You have ${unpaidCount} unpaid Ugo charges (${due} TK). Please pay them to keep booking rides.`,
-          target_type: "request", target_id: req.id, read: false, created_at: now(),
-        } as Row);
-      }
+      if (addedCharge !== null) this.notifyRiderCharge(t, req, addedCharge, unpaidCount);
       return { ok: true };
-    }, "requests");
+    }, "requests", requestId);
   }
 
   // Either party can end a live trip. Until the driver marks the parcel/ride picked up,
@@ -531,19 +851,11 @@ class DemoBackend {
       } as Row);
       (t.notifications ??= []).push({
         id: uid("ntf"), user_id: req.requester_id, actor_id: actorId, category: "request_taken",
-        text: addedCharge !== null ? `${prompt} A ${addedCharge} TK platform charge was added to your account.` : prompt,
-        target_type: "request", target_id: req.id, read: false, created_at: now(),
+        text: prompt, target_type: "request", target_id: req.id, read: false, created_at: now(),
       } as Row);
-      if (addedCharge !== null && unpaidCount >= PRICING.reminderAfterUnpaidRides && unpaidCount % PRICING.reminderAfterUnpaidRides === 0) {
-        const due = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).reduce((sum, c) => sum + c.amount, 0);
-        (t.notifications ??= []).push({
-          id: uid("ntf"), user_id: req.requester_id, actor_id: req.requester_id, category: "system",
-          text: `You have ${unpaidCount} unpaid Ugo charges (${due} TK). Please pay them to keep booking rides.`,
-          target_type: "request", target_id: req.id, read: false, created_at: now(),
-        } as Row);
-      }
+      if (addedCharge !== null) this.notifyRiderCharge(t, req, addedCharge, unpaidCount);
       return { ok: true, endedEarly };
-    }, "requests");
+    }, "requests", requestId);
   }
 
   // ---- Ratings & feedback ----
@@ -609,6 +921,22 @@ class DemoBackend {
     return [...arr<RideRating>(t, "ride_ratings")].sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
+  async listUserRatings(viewerId: string, userId: string): Promise<RideRating[]> {
+    const t = await readTables();
+    return arr<RideRating>(t, "ride_ratings")
+      .filter((r) => r.ratee_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((r) => (viewerId === userId || r.rater_id === viewerId ? r : { ...r, feedback: null }));
+  }
+
+  // Payment history is private to its owner.
+  async listMyCharges(actorId: string): Promise<PlatformCharge[]> {
+    const t = await readTables();
+    return arr<PlatformCharge>(t, "platform_charges")
+      .filter((c) => c.user_id === actorId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
   // ---- Live location & history ----
   async reportLocation(actorId: string, requestId: string, location: LatLng): Promise<boolean> {
     return withDb((t) => {
@@ -660,18 +988,36 @@ class DemoBackend {
       .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
   }
 
-  // Ugo bills the passenger once per finished bike/car ride. Parcels are exempt.
+  // Ugo bills the rider (acceptor) once per finished bike/car ride. Parcels are exempt.
   private billCompletedRide(t: Tables, req: RideRequest): { addedCharge: number | null; unpaidCount: number } {
-    if (req.service === "parcel") return { addedCharge: null, unpaidCount: 0 };
+    if (req.service === "parcel" || !req.acceptor_id) return { addedCharge: null, unpaidCount: 0 };
     const charges = arr<PlatformCharge>(t, "platform_charges");
     if (charges.some((c) => c.request_id === req.id)) return { addedCharge: null, unpaidCount: 0 };
     const addedCharge = platformChargeFor(req.fare);
     (t.platform_charges ??= []).push({
-      id: uid("chg"), user_id: req.requester_id, request_id: req.id, amount: addedCharge,
+      id: uid("chg"), user_id: req.acceptor_id, request_id: req.id, amount: addedCharge,
       paid: false, created_at: now(), paid_at: null,
     } as unknown as Row);
-    const unpaidCount = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.requester_id && !c.paid).length;
+    const unpaidCount = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.acceptor_id && !c.paid).length;
     return { addedCharge, unpaidCount };
+  }
+
+  // The service charge is deducted from the rider's earnings, so only the rider is told.
+  private notifyRiderCharge(t: Tables, req: RideRequest, amount: number, unpaidCount: number) {
+    if (!req.acceptor_id) return;
+    (t.notifications ??= []).push({
+      id: uid("ntf"), user_id: req.acceptor_id, actor_id: req.acceptor_id, category: "system",
+      text: `${amount} TK service charge was deducted from your earnings for this trip.`,
+      target_type: "request", target_id: req.id, read: false, created_at: now(),
+    } as Row);
+    if (unpaidCount >= PRICING.reminderAfterUnpaidRides && unpaidCount % PRICING.reminderAfterUnpaidRides === 0) {
+      const due = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.acceptor_id && !c.paid).reduce((sum, c) => sum + c.amount, 0);
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id: req.acceptor_id, actor_id: req.acceptor_id, category: "system",
+        text: `You have ${unpaidCount} unpaid service charges (${due} TK). Settle them with the Ugo admin to keep accepting rides.`,
+        target_type: "request", target_id: req.id, read: false, created_at: now(),
+      } as Row);
+    }
   }
 
   private appendPing(t: Tables, req: RideRequest, userId: string, role: RideRole, location: LatLng) {
@@ -743,11 +1089,19 @@ class DemoBackend {
   }
 
   // ---- Moments ----
-  async listMoments(): Promise<Moment[]> {
-    return withDb((t) => {
-      sweepExpired(t);
-      return [...arr<Moment>(t, "moments")].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    }, "moments");
+  async listMoments(viewerId?: string): Promise<Moment[]> {
+    // Read-only (see listRequests): refresh() calls this, so it must not emit.
+    const t = await readTables();
+    sweepExpired(t);
+    const follows = arr<Follow>(t, "follows");
+    return arr<Moment>(t, "moments")
+      .filter((m) =>
+        m.visibility !== "followers" ||
+        !viewerId ||
+        m.user_id === viewerId ||
+        follows.some((f) => f.follower_id === viewerId && f.following_id === m.user_id),
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   async createMoment(actorId: string, input: {
     media: Moment["media"];
@@ -756,6 +1110,7 @@ class DemoBackend {
     bg_color?: string | null;
     text_color?: string | null;
     caption?: string | null;
+    visibility?: MomentVisibility;
     expiryHours?: number;
   }): Promise<Moment> {
     const hours = Math.min(
@@ -766,7 +1121,7 @@ class DemoBackend {
       const moment: Moment = {
         id: uid("mom"), user_id: actorId, media: input.media, media_path: input.media_path ?? null,
         text: input.text ?? null, bg_color: input.bg_color ?? null, text_color: input.text_color ?? null,
-        caption: input.caption ?? null, created_at: now(),
+        caption: input.caption ?? null, visibility: input.visibility ?? "public", created_at: now(),
         expires_at: new Date(Date.now() + hours * 3600000).toISOString(),
       };
       (t.moments ??= []).push(moment as unknown as Row);
@@ -776,7 +1131,7 @@ class DemoBackend {
       return moment;
     }, "moments");
   }
-  async updateMoment(actorId: string, momentId: string, input: { text?: string | null; caption?: string | null; text_color?: string | null }): Promise<boolean> {
+  async updateMoment(actorId: string, momentId: string, input: { text?: string | null; caption?: string | null; text_color?: string | null; visibility?: MomentVisibility }): Promise<boolean> {
     const snapshot = await readTables();
     const target = arr<Moment>(snapshot, "moments").find((m) => m.id === momentId);
     if (!target || target.user_id !== actorId) return false;
@@ -786,6 +1141,7 @@ class DemoBackend {
       if (input.text !== undefined) m.text = input.text;
       if (input.caption !== undefined) m.caption = input.caption;
       if (input.text_color !== undefined) m.text_color = input.text_color;
+      if (input.visibility !== undefined) m.visibility = input.visibility;
       m.edited_at = now();
     }, "moments");
     return true;
@@ -810,8 +1166,20 @@ class DemoBackend {
     await withDb((t) => {
       const views = arr<MomentView>(t, "moment_views");
       if (!views.some((v) => v.moment_id === momentId && v.viewer_id === viewerId)) {
-        (t.moment_views ??= []).push({ moment_id: momentId, viewer_id: viewerId, viewed_at: now() } as Row);
+        (t.moment_views ??= []).push({ moment_id: momentId, viewer_id: viewerId, viewed_at: now(), reaction: null } as Row);
       }
+    }, "moments");
+  }
+  // Reactions live on the view record so the owner's Seen-by list can pair name + emoji.
+  async setMomentReaction(actorId: string, momentId: string, reaction: string | null): Promise<boolean> {
+    return withDb((t) => {
+      const moment = arr<Moment>(t, "moments").find((m) => m.id === momentId);
+      if (!moment || moment.user_id === actorId) return false;
+      const views = arr<MomentView>(t, "moment_views");
+      const existing = views.find((v) => v.moment_id === momentId && v.viewer_id === actorId);
+      if (existing) existing.reaction = reaction;
+      else (t.moment_views ??= []).push({ moment_id: momentId, viewer_id: actorId, viewed_at: now(), reaction } as Row);
+      return true;
     }, "moments");
   }
   async listMomentViews(momentId: string): Promise<MomentView[]> {
@@ -827,9 +1195,16 @@ class DemoBackend {
     const t = await readTables();
     return [...arr<Post>(t, "posts")].sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
-  async createPost(actorId: string, text: string, imagePaths: string[]): Promise<Post> {
+  async createPost(actorId: string, text: string, imagePaths: string[], mediaTypes?: MediaKind[]): Promise<Post> {
     return withDb((t) => {
-      const post: Post = { id: uid("post"), user_id: actorId, text, image_paths: imagePaths, created_at: now() };
+      const post: Post = {
+        id: uid("post"),
+        user_id: actorId,
+        text,
+        image_paths: imagePaths,
+        media_types: mediaTypes ?? imagePaths.map(() => "image" as MediaKind),
+        created_at: now(),
+      };
       (t.posts ??= []).push(post as unknown as Row);
       const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const name = actor ? `${actor.first_name} ${actor.last_name}`.trim() : "A member";
@@ -948,13 +1323,6 @@ class DemoBackend {
     const profile = arr<Profile>(t, "profiles").find((p) => p.id === userId);
     const unpaid = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === userId && !c.paid);
     return { due: unpaid.reduce((sum, c) => sum + c.amount, 0), unpaidCount: unpaid.length, suspended: !!profile?.suspended };
-  }
-
-  async listMyCharges(userId: string): Promise<PlatformCharge[]> {
-    const t = await readTables();
-    return arr<PlatformCharge>(t, "platform_charges")
-      .filter((c) => c.user_id === userId)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
   async listAdminSummaries(adminId: string): Promise<AdminUserSummary[]> {
@@ -1088,7 +1456,8 @@ class DemoBackend {
     conversationId: string,
     text: string | null,
     imagePath: string | null,
-    attachment?: { kind: MessageAttachmentKind; name?: string | null; duration?: number | null },
+    attachment?: { kind: MessageAttachmentKind; name?: string | null; duration?: number | null; thumbPath?: string | null },
+    context?: MessageReplyContext,
   ): Promise<Message> {
     return withDb((t) => {
       const memberIds = arr<ConversationMember>(t, "conversation_members")
@@ -1106,6 +1475,11 @@ class DemoBackend {
         attachment_kind: attachment?.kind ?? (imagePath ? "image" : null),
         attachment_name: attachment?.name ?? null,
         duration_sec: attachment?.duration ?? null,
+        video_thumb_path: attachment?.thumbPath ?? null,
+        reply_to_type: context?.type ?? null,
+        reply_to_id: context?.id ?? null,
+        reply_excerpt: context?.excerpt ?? null,
+        reply_thumb: context?.thumb ?? null,
         created_at: now(),
         read_by: [actorId],
       };
@@ -1156,7 +1530,9 @@ class DemoBackend {
 
   // ---- Settings ----
   async getSettings(userId: string): Promise<UserSettings> {
-    return withDb((t) => settingsFor(t, userId), "settings");
+    // Read-only: defaults exist in memory and are persisted on the first write.
+    const t = await readTables();
+    return settingsFor(t, userId);
   }
   async setMuted(userId: string, category: string, muted: boolean): Promise<void> {
     await withDb((t) => {

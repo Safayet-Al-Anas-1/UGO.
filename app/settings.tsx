@@ -76,6 +76,33 @@ export default function Settings() {
         ) : null}
 
         <Card style={{ gap: spacing.md }}>
+          <Text style={styles.cardTitle}>{t("settings.account")}</Text>
+          <View style={styles.accountHead}>
+            <Avatar profile={me} size={52} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel} numberOfLines={1}>{displayName(me)}</Text>
+              <Text style={styles.settingHint} numberOfLines={1}>{me?.email || t("profile.bioFallback")}</Text>
+            </View>
+          </View>
+          <Pressable style={styles.settingRow} onPress={() => router.push("/edit-profile")} accessibilityRole="button">
+            <Ionicons name="person-outline" size={20} color={colors.primary} />
+            <Text style={[styles.settingLabel, { flex: 1 }]}>{t("profile.editProfile")}</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </Pressable>
+          <Pressable style={styles.settingRow} onPress={() => router.push({ pathname: "/profile", params: { tab: "money" } })} accessibilityRole="button">
+            <Ionicons name="wallet-outline" size={20} color={colors.primary} />
+            <Text style={[styles.settingLabel, { flex: 1 }]}>{t("profile.paymentHistory")}</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </Pressable>
+          <Pressable style={styles.settingRow} onPress={() => router.push("/delete-account")} accessibilityRole="button">
+            <Ionicons name="trash-outline" size={20} color={colors.danger} />
+            <Text style={[styles.settingLabel, { flex: 1, color: colors.danger }]}>{t("settings.deleteAccount")}</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </Pressable>
+          <Text style={styles.settingHint}>{t("settings.accountHint")}</Text>
+        </Card>
+
+        <Card style={{ gap: spacing.md }}>
           <Text style={styles.cardTitle}>{t("settings.muteCategories")}</Text>
           {APP_CONFIG.notifyCategories.map((cat) => {
             const muted = !!settings?.muted?.[cat];
@@ -174,6 +201,7 @@ const styles = StyleSheet.create({
   adminIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
   cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
   settingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.xs },
+  accountHead: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingBottom: spacing.xs },
   settingLabel: { fontSize: 15, fontWeight: "600", color: colors.text },
   settingHint: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   unblockBtn: { paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.full, backgroundColor: colors.primarySoft },

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, TextInput, Pressable } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -12,7 +13,7 @@ import { backend } from "@/lib/backend";
 import { formatBdt } from "@/lib/dhaka";
 import { clockTime, timeAgo } from "@/lib/time";
 import { PRICING } from "@/config/pricing";
-import { displayName, type AdminRideSummary, type AdminUserSummary, type RideLocationPing, type RideRating } from "@/lib/types";
+import { displayName, type AdminRideSummary, type AdminUserSummary, type RideLocationPing, type RideRating, type Verification } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { toast } from "@/stores/toastStore";
@@ -33,17 +34,22 @@ export default function AdminScreen() {
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [history, setHistory] = useState<RideLocationPing[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [verifications, setVerifications] = useState<Verification[]>([]);
+  const [rejectFor, setRejectFor] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   const load = useCallback(async () => {
     if (!actorId) return;
-    const [data, rides, ratings] = await Promise.all([
+    const [data, rides, ratings, ids] = await Promise.all([
       backend.listAdminSummaries(actorId),
       backend.listAdminRides(actorId),
       backend.listAllRatings(actorId),
+      backend.listVerifications(actorId),
     ]);
     setRows(data);
     setLiveRides(rides);
     setRatingFeed(ratings);
+    setVerifications(ids);
     setLoading(false);
   }, [actorId]);
 
@@ -151,6 +157,131 @@ export default function AdminScreen() {
               limit: PRICING.reminderAfterUnpaidRides,
             })}
           </Text>
+        </Card>
+
+        {/* Student ID review: Pending / Approved / Rejected, with a reason on reject */}
+        <Card style={{ gap: spacing.md }}>
+          <View style={styles.sectionHead}>
+            <Ionicons name="card" size={18} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{t("admin.verifTitle")}</Text>
+              <Text style={styles.sectionHint}>{t("admin.verifHint")}</Text>
+            </View>
+          </View>
+
+          {verifications.length === 0 ? (
+            <Text style={styles.emptyText}>{t("admin.verifEmpty")}</Text>
+          ) : (
+            verifications.map((row) => {
+              const student = profileById(profiles, row.user_id);
+              const pending = row.status === "pending";
+              const hasImages = !!row.id_card_front_path || !!row.id_card_back_path;
+              const rejecting = rejectFor === row.user_id;
+              return (
+                <View key={row.id} style={styles.verifBlock}>
+                  <View style={styles.userHead}>
+                    <Avatar profile={student} size={40} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.userName} numberOfLines={1}>{displayName(student)}</Text>
+                      <Text style={styles.userEmail} numberOfLines={1}>{student?.university_id ?? row.user_id}</Text>
+                    </View>
+                    <View style={[styles.stateChip, {
+                      backgroundColor: row.status === "approved" ? colors.successSoft : row.status === "rejected" ? colors.dangerSoft : colors.warningSoft,
+                    }]}>
+                      <Text style={[styles.stateChipText, {
+                        color: row.status === "approved" ? colors.success : row.status === "rejected" ? colors.danger : colors.accentDark,
+                      }]}>
+                        {row.status === "approved" ? t("admin.verifApproved") : row.status === "rejected" ? t("admin.verifRejected") : t("admin.verifPending")}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {hasImages ? (
+                    <View style={styles.idImages}>
+                      {[row.id_card_front_path, row.id_card_back_path].map((path, i) =>
+                        path && (path.startsWith("file:") || path.startsWith("http") || path.startsWith("content:")) ? (
+                          <View key={i} style={styles.idImageWrap}>
+                            <Image source={{ uri: path }} style={styles.idImage} contentFit="cover" cachePolicy="memory-disk" />
+                            <Text style={styles.idImageLabel}>{i === 0 ? t("admin.verifFront") : t("admin.verifBack")}</Text>
+                          </View>
+                        ) : null,
+                      )}
+                    </View>
+                  ) : (
+                    <Text style={styles.verifNote}>{t("admin.verifNoImages")}</Text>
+                  )}
+
+                  {row.reviewer_notes ? (
+                    <Text style={styles.reason}>{t("onboarding.reviewReason")}: {row.reviewer_notes}</Text>
+                  ) : null}
+
+                  {pending ? (
+                    rejecting ? (
+                      <View style={{ gap: spacing.sm }}>
+                        <TextInput
+                          value={rejectReason}
+                          onChangeText={setRejectReason}
+                          placeholder={t("admin.verifReasonPlaceholder")}
+                          placeholderTextColor={colors.textMuted}
+                          style={styles.input}
+                          multiline
+                        />
+                        <View style={styles.actions}>
+                          <Pressable
+                            disabled={busyId === row.user_id}
+                            onPress={() => { setRejectFor(null); setRejectReason(""); }}
+                            style={[styles.actionBtn, { backgroundColor: colors.surfaceAlt }]}
+                            accessibilityRole="button"
+                          >
+                            <Text style={styles.actionText}>{t("common.cancel")}</Text>
+                          </Pressable>
+                          <Pressable
+                            disabled={busyId === row.user_id}
+                            onPress={() => void act(
+                              row.user_id,
+                              async () => {
+                                const ok = await backend.reviewVerification(actorId!, row.user_id, "rejected", rejectReason);
+                                setRejectFor(null);
+                                setRejectReason("");
+                                return ok;
+                              },
+                              t("admin.verifUpdated"),
+                            )}
+                            style={[styles.actionBtn, { backgroundColor: colors.dangerSoft }]}
+                            accessibilityRole="button"
+                          >
+                            <Ionicons name="close-circle" size={15} color={colors.danger} />
+                            <Text style={[styles.actionText, { color: colors.danger }]}>{t("admin.verifReject")}</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.actions}>
+                        <Pressable
+                          disabled={busyId === row.user_id}
+                          onPress={() => void act(row.user_id, () => backend.reviewVerification(actorId!, row.user_id, "approved"), t("admin.verifUpdated"))}
+                          style={[styles.actionBtn, { backgroundColor: colors.successSoft }]}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons name="checkmark-circle" size={15} color={colors.success} />
+                          <Text style={[styles.actionText, { color: colors.success }]}>{t("admin.verifApprove")}</Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={busyId === row.user_id}
+                          onPress={() => { setRejectFor(row.user_id); setRejectReason(""); }}
+                          style={[styles.actionBtn, { backgroundColor: colors.dangerSoft }]}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons name="close-circle" size={15} color={colors.danger} />
+                          <Text style={[styles.actionText, { color: colors.danger }]}>{t("admin.verifReject")}</Text>
+                        </Pressable>
+                      </View>
+                    )
+                  ) : null}
+                </View>
+              );
+            })
+          )}
         </Card>
 
         {/* Live rides: both parties' current positions + saved history */}
@@ -397,6 +528,12 @@ const styles = StyleSheet.create({
   body: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, padding: spacing.lg },
   overviewHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  verifBlock: { gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  idImages: { flexDirection: "row", gap: spacing.sm },
+  idImageWrap: { flex: 1, gap: 4 },
+  idImage: { width: "100%", aspectRatio: 1.586, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
+  idImageLabel: { fontSize: 11, fontWeight: "700", color: colors.textMuted },
+  verifNote: { fontSize: 12, color: colors.textMuted },
   cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
   statsRow: { flexDirection: "row" },
   statCell: { flex: 1, alignItems: "center", gap: 2 },

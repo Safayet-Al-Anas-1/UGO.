@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { View, Text, ScrollView, Pressable, TextInput, Image, StyleSheet, Platform, Alert, useWindowDimensions } from "react-native";
+import React, { useRef, useState } from "react";
+import { View, Text, ScrollView, Pressable, TextInput, StyleSheet, Platform, Alert, useWindowDimensions } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -7,9 +8,13 @@ import { LinearGradient } from "expo-linear-gradient";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Button } from "@/components/Button";
 import { Chip, IconButton } from "@/components/ui";
+import { MomentVideo } from "@/components/MomentVideo";
 import { colors, radius, spacing, typography } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
+import { compressPhoto, mediaKindOf, uploadMedia } from "@/lib/mediaUpload";
+import { requestGalleryAccess } from "@/lib/mediaPermissions";
+import { type MediaKind, type MomentMedia, type MomentVisibility } from "@/lib/types";
 import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -17,6 +22,17 @@ const BG_COLORS = ["#1E56C8", "#3BA5DB", "#F5B921", "#16A34A", "#E0529C", "#7C4D
 const TEXT_COLORS = ["#FFFFFF", "#0B1220", "#F5B921", "#FF5A5F", "#3BA5DB", "#34D399"];
 const QUICK_HOURS = [1, 6, 12, 24];
 type Mode = "text" | "photo" | "video";
+type Picked = { uri: string; type: MediaKind };
+
+function describeError(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "string" && error) return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
 
 export default function CreateMoment() {
   const t = useT();
@@ -29,50 +45,102 @@ export default function CreateMoment() {
   const [textColor, setTextColor] = useState(TEXT_COLORS[0]);
   const [caption, setCaption] = useState("");
   const [hours, setHours] = useState<number>(APP_CONFIG.momentExpiryHours);
-  const [mediaUri, setMediaUri] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [visibility, setVisibility] = useState<MomentVisibility>("public");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const sharingRef = useRef(false);
 
   async function pick(fromCamera: boolean) {
     try {
-      const isVideo = mode === "video";
-      const opts: ImagePicker.ImagePickerOptions = {
-        mediaTypes: isVideo ? ["videos"] : ["images"],
-        // Photos keep their full frame; cropping is done by the viewer's pinch/drag, not the picker.
-        allowsEditing: isVideo,
-        quality: APP_CONFIG.imageQuality,
-        ...(isVideo ? { videoMaxDuration: APP_CONFIG.videoMaxSeconds } : {}),
+      // Both modes accept images and videos; the asset decides what was picked.
+      // This is why a video can never be filed as a photo any more.
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ["images", "videos"],
+        allowsEditing: false,
+        quality: 1,
+        videoMaxDuration: APP_CONFIG.videoMaxSeconds,
       };
-      let res: ImagePicker.ImagePickerResult;
+
       if (fromCamera && Platform.OS !== "web") {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) { Alert.alert(t("common.error"), t("onboarding.cameraUnavailable")); return; }
-        res = await ImagePicker.launchCameraAsync(opts);
+        const cameraPerm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!cameraPerm.granted) {
+          Alert.alert(t("common.error"), t("createMoment.cameraPermissionDenied"));
+          return;
+        }
+        const result = await ImagePicker.launchCameraAsync(options);
+        applyPicked(result);
       } else {
-        res = await ImagePicker.launchImageLibraryAsync(opts);
+        // Android 13+ needs no storage permission for the system photo picker.
+        const access = await requestGalleryAccess();
+        if (!access.ok) {
+          Alert.alert(t("common.error"), t("createMoment.galleryPermissionDenied"));
+          return;
+        }
+        const result = await ImagePicker.launchImageLibraryAsync(options);
+        applyPicked(result);
       }
-      if (!res.canceled && res.assets?.[0]) setMediaUri(res.assets[0].uri);
-    } catch {
-      Alert.alert(t("common.error"), t("onboarding.cameraUnavailable"));
+    } catch (e) {
+      console.log("[create-moment] picker failed", e);
+      Alert.alert(t("common.error"), describeError(e));
     }
   }
 
-  const canShare = mode === "text" ? text.trim().length > 0 : !!mediaUri;
+  function applyPicked(result: ImagePicker.ImagePickerResult) {
+    if (result.canceled) return;
+    const asset = result.assets?.[0];
+    if (!asset) {
+      console.log("[create-moment] picker returned no asset");
+      return;
+    }
+    const type = mediaKindOf(asset);
+    setPicked({ uri: asset.uri, type });
+    // Keep the mode chips in sync with what was actually chosen.
+    setMode(type === "video" ? "video" : "photo");
+    setError(null);
+    setProgress(0);
+  }
+
+  const canShare = mode === "text" ? text.trim().length > 0 : !!picked;
 
   async function share() {
-    if (!actorId || !canShare || busy) return;
+    if (!actorId || !canShare || busy || sharingRef.current) return;
+    sharingRef.current = true;
     setBusy(true);
+    setError(null);
+    setProgress(0);
     try {
+      let mediaPath: string | null = null;
+      if (mode !== "text" && picked) {
+        const prepared = picked.type === "image" ? await compressPhoto(picked.uri) : picked.uri;
+        setProgress(40);
+        mediaPath = await uploadMedia({
+          bucket: "moments",
+          folder: actorId,
+          kind: picked.type,
+          uri: prepared,
+        });
+        setProgress(80);
+      }
+      const momentMedia: MomentMedia = mode === "text" ? "text" : picked?.type === "video" ? "video" : "photo";
       await backend.createMoment(actorId, {
-        media: mode,
-        media_path: mode === "text" ? null : mediaUri,
+        media: momentMedia,
+        media_path: mediaPath,
         text: mode === "text" ? text.trim() : null,
         bg_color: mode === "text" ? bg : null,
         text_color: textColor,
         caption: caption.trim() || null,
         expiryHours: hours,
+        visibility,
       });
+      setProgress(100);
       router.back();
+    } catch (e) {
+      console.log("[create-moment] share failed", e);
+      setError(`${t("moments.uploadFailed")}\n${describeError(e)}`);
     } finally {
+      sharingRef.current = false;
       setBusy(false);
     }
   }
@@ -87,9 +155,9 @@ export default function CreateMoment() {
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={styles.modes}>
-          <Chip label={t("moments.text")} icon="text-outline" active={mode === "text"} onPress={() => { setMode("text"); setMediaUri(null); }} />
-          <Chip label={t("moments.photo")} icon="image-outline" active={mode === "photo"} onPress={() => { setMode("photo"); setMediaUri(null); }} />
-          <Chip label={t("moments.video")} icon="videocam-outline" active={mode === "video"} onPress={() => { setMode("video"); setMediaUri(null); }} />
+          <Chip label={t("moments.text")} icon="text-outline" active={mode === "text"} onPress={() => { setMode("text"); setPicked(null); }} />
+          <Chip label={t("moments.photo")} icon="image-outline" active={mode === "photo"} onPress={() => { setMode("photo"); setPicked(null); }} />
+          <Chip label={t("moments.video")} icon="videocam-outline" active={mode === "video"} onPress={() => { setMode("video"); setPicked(null); }} />
         </View>
 
         {mode === "text" ? (
@@ -120,35 +188,39 @@ export default function CreateMoment() {
           </>
         ) : (
           <>
-            {mediaUri ? (
+            {picked ? (
               <View style={[styles.mediaPreview, { height: Math.min(windowHeight * 0.6, 620) }]}>
-                {mode === "photo" ? (
-                  <>
-                    <Image source={{ uri: mediaUri }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={30} />
-                    <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(4,8,18,0.5)" }]} />
-                    <Image source={{ uri: mediaUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
-                  </>
+                {picked.type === "video" ? (
+                  <MomentVideo uri={picked.uri} />
                 ) : (
-                  <View style={styles.videoPlaceholder}>
-                    <Ionicons name="videocam" size={40} color={colors.white} />
-                    <Text style={styles.videoText}>{t("moments.video")} · ≤ {APP_CONFIG.videoMaxSeconds}s</Text>
-                  </View>
+                  <>
+                    <Image source={{ uri: picked.uri }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={30} />
+                    <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(4,8,18,0.5)" }]} />
+                    <Image source={{ uri: picked.uri }} style={StyleSheet.absoluteFill} contentFit="contain" />
+                  </>
                 )}
-                <Pressable style={styles.retake} onPress={() => setMediaUri(null)}>
+                <View style={styles.pickedBadge} pointerEvents="none">
+                  <Ionicons name={picked.type === "video" ? "videocam" : "image"} size={14} color={colors.white} />
+                  <Text style={styles.pickedBadgeText}>
+                    {picked.type === "video" ? t("moments.video") : t("moments.photo")}
+                  </Text>
+                </View>
+                <Pressable style={styles.retake} onPress={() => { setPicked(null); setProgress(0); setError(null); }}>
                   <Ionicons name="refresh" size={18} color={colors.white} />
                   <Text style={styles.retakeText}>{t("onboarding.retake")}</Text>
                 </Pressable>
               </View>
             ) : (
               <View style={styles.pickBox}>
-                <Ionicons name={mode === "photo" ? "image-outline" : "videocam-outline"} size={40} color={colors.primary} />
+                <Ionicons name="images-outline" size={40} color={colors.primary} />
+                <Text style={styles.pickHint}>{t("moments.photoOrVideoHint")}</Text>
                 <View style={styles.pickButtons}>
                   <Button title={t("moments.gallery")} variant="primary" onPress={() => void pick(false)} style={{ flex: 1 }} />
                   <Button title={t("moments.camera")} variant="ghost" onPress={() => void pick(true)} style={{ flex: 1 }} />
                 </View>
               </View>
             )}
-            {mode === "photo" && mediaUri ? (
+            {picked?.type === "image" ? (
               <Text style={styles.mediaHint}>{t("moments.photoTrueSizeHint")}</Text>
             ) : null}
           </>
@@ -176,6 +248,12 @@ export default function CreateMoment() {
           style={styles.captionInput}
           maxLength={140}
         />
+
+        <Text style={styles.label}>{t("moments.visibility")}</Text>
+        <View style={styles.visRow}>
+          <Chip label={t("moments.visibilityPublic")} icon="earth-outline" active={visibility === "public"} onPress={() => setVisibility("public")} />
+          <Chip label={t("moments.visibilityFollowers")} icon="people-outline" active={visibility === "followers"} onPress={() => setVisibility("followers")} />
+        </View>
 
         <View style={styles.expiryHead}>
           <Text style={styles.label}>{t("moments.keepFor")}</Text>
@@ -215,10 +293,24 @@ export default function CreateMoment() {
           </Pressable>
           <Text style={styles.expiryHint}>{t("moments.expiryHint")}</Text>
         </View>
+
+        {error ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{error}</Text>
+            <Button title={t("common.retry")} onPress={() => void share()} />
+          </View>
+        ) : null}
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button title={busy ? t("common.loading") : t("moments.post")} onPress={() => void share()} disabled={!canShare} loading={busy} variant="secondary" />
+        {busy ? (
+          <View style={styles.postButtonRow}>
+            <Text style={styles.postButtonHint}>{t("moments.uploading")}</Text>
+            <Text style={styles.postButtonProgress}>{Math.round(progress)}%</Text>
+          </View>
+        ) : (
+          <Button title={t("moments.post")} onPress={() => void share()} disabled={!canShare} variant="secondary" />
+        )}
       </View>
     </SafeAreaView>
   );
@@ -235,15 +327,17 @@ const styles = StyleSheet.create({
   swatches: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   swatch: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: "transparent" },
   swatchActive: { borderColor: colors.text, transform: [{ scale: 1.1 }] },
-  pickBox: { height: 260, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.border, borderStyle: "dashed", backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", gap: spacing.lg, padding: spacing.lg },
+  pickBox: { height: 260, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.border, borderStyle: "dashed", backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", gap: spacing.md, padding: spacing.lg },
+  pickHint: { fontSize: 13, color: colors.textMuted, textAlign: "center" },
   pickButtons: { flexDirection: "row", gap: spacing.md, width: "100%" },
   mediaPreview: { marginHorizontal: -spacing.lg, overflow: "hidden", backgroundColor: colors.navy },
+  pickedBadge: { position: "absolute", top: spacing.md, left: spacing.md, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.full },
+  pickedBadgeText: { color: colors.white, fontSize: 12, fontWeight: "800" },
   mediaHint: { fontSize: 12, color: colors.textMuted, textAlign: "center", lineHeight: 17 },
-  videoPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
-  videoText: { color: colors.white, fontWeight: "700" },
   retake: { position: "absolute", bottom: spacing.md, right: spacing.md, flexDirection: "row", gap: 6, alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.full },
   retakeText: { color: colors.white, fontWeight: "700", fontSize: 13 },
   captionInput: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, fontSize: 16, color: colors.text, minHeight: 52 },
+  visRow: { flexDirection: "row", gap: spacing.sm },
   colorSwatch: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: colors.border },
   colorSwatchActive: { borderColor: colors.primary, transform: [{ scale: 1.1 }] },
   expiryHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.sm },
@@ -257,5 +351,10 @@ const styles = StyleSheet.create({
   stepOff: { opacity: 0.4 },
   stepValue: { minWidth: 44, textAlign: "center", fontSize: 17, fontWeight: "800", color: colors.text },
   expiryHint: { flex: 1, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
+  errorCard: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft, gap: spacing.sm },
+  errorText: { fontSize: 13, color: colors.danger, fontWeight: "600", lineHeight: 19 },
   footer: { padding: spacing.lg, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  postButtonRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.lg, paddingVertical: spacing.md },
+  postButtonProgress: { fontSize: 16, fontWeight: "800", color: colors.primary },
+  postButtonHint: { fontSize: 14, color: colors.textMuted },
 });

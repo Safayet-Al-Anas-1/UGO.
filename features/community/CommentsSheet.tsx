@@ -1,8 +1,10 @@
 import React, { useRef, useState } from "react";
 import {
-  Modal, View, Text, Pressable, TextInput, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Image,
+  Modal, View, Text, Pressable, TextInput, ScrollView, StyleSheet, KeyboardAvoidingView, Platform,
 } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Avatar } from "@/components/Avatar";
 import { colors, radius, spacing, shadow } from "@/constants/theme";
@@ -24,6 +26,7 @@ type Props = {
 
 export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
   const t = useT();
+  const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const profiles = useDataStore((s) => s.profiles);
   const comments = useDataStore((s) => s.comments);
@@ -54,6 +57,11 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
   const rootComments = postComments.filter((c) => !c.parent_id);
   const repliesTo = (id: string) => postComments.filter((c) => c.parent_id === id);
   const replyTarget = postComments.find((c) => c.id === replyTo) ?? null;
+
+  function openProfile(userId: string) {
+    onClose();
+    router.push({ pathname: "/user/[id]", params: { id: userId } });
+  }
 
   async function submit() {
     const value = text.trim();
@@ -88,10 +96,12 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
     const pickerOpen = pickerFor === c.id;
     return (
       <View key={c.id} style={[styles.commentRow, isReply && styles.commentRowReply]}>
-        <Avatar profile={cu} size={isReply ? 26 : 34} />
+        <Avatar profile={cu} size={isReply ? 26 : 34} onPress={() => openProfile(c.user_id)} />
         <View style={styles.commentMain}>
           <View style={styles.commentBubble}>
-            <Text style={styles.commentName}>{displayName(cu)}</Text>
+            <Pressable onPress={() => openProfile(c.user_id)} accessibilityRole="button" accessibilityLabel={displayName(cu)}>
+              <Text style={styles.commentName}>{displayName(cu)}</Text>
+            </Pressable>
             <Text style={styles.commentText}>{c.text}</Text>
           </View>
           <View style={styles.commentMeta}>
@@ -166,18 +176,18 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
             >
               <View style={styles.postPreview}>
                 <View style={styles.previewHead}>
-                  <Avatar profile={author} size={36} />
-                  <View style={{ flex: 1 }}>
+                  <Avatar profile={author} size={36} onPress={() => openProfile(post.user_id)} />
+                  <Pressable style={{ flex: 1 }} onPress={() => openProfile(post.user_id)} accessibilityRole="button" accessibilityLabel={displayName(author)}>
                     <Text style={styles.previewName}>{displayName(author)}</Text>
                     <Text style={styles.previewTime}>{timeAgo(post.created_at, t)}</Text>
-                  </View>
+                  </Pressable>
                 </View>
                 {post.text ? <Text style={styles.previewText}>{post.text}</Text> : null}
                 {post.image_paths.length > 0 ? (
                   <View style={styles.previewImages}>
                     {post.image_paths.map((uri, i) => (
                       <Pressable key={i} onPress={() => onOpenPhoto?.(i)} accessibilityRole="imagebutton" accessibilityLabel={t("community.viewImage")}>
-                        <Image source={{ uri }} style={styles.previewImage} resizeMode="cover" />
+                        <Image source={{ uri }} style={styles.previewImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={uri} />
                       </Pressable>
                     ))}
                   </View>

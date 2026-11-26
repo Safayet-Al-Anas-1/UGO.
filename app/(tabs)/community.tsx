@@ -6,6 +6,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { MomentsStrip } from "@/features/moments/MomentsStrip";
 import { PostCard } from "@/features/community/PostCard";
 import { EmptyState } from "@/components/ui";
+import { FeedSkeleton } from "@/components/Skeleton";
 import { Logo } from "@/components/Logo";
 import { colors, radius, spacing, shadow } from "@/constants/theme";
 import { useT } from "@/i18n";
@@ -19,6 +20,7 @@ type FeedTab = "foryou" | "latest";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 50, minimumViewTime: 800 };
 const DWELL_MIN_MS = 8000;
+const PAGE_SIZE = 12;
 
 export default function Community() {
   const t = useT();
@@ -31,7 +33,11 @@ export default function Community() {
   const markSeen = useDataStore((s) => s.markCommunitySeen);
   const interest = useInterestStore((s) => s.profile);
   const loadInterest = useInterestStore((s) => s.load);
+  const ready = useDataStore((s) => s.ready);
   const [tab, setTab] = useState<FeedTab>("foryou");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // Only the card filling most of the viewport may keep its video playing.
+  const [activePostId, setActivePostId] = useState<string | null>(null);
 
   useEffect(() => {
     if (actorId) void loadInterest(actorId);
@@ -52,6 +58,17 @@ export default function Community() {
     () => (tab === "latest" ? rankLatest(visible) : rankForYou(visible, interest, engagement)),
     [tab, visible, interest, engagement],
   );
+
+  // Render a page at a time; the rest of the ranked feed loads on scroll.
+  const page = useMemo(() => feed.slice(0, limit), [feed, limit]);
+
+  const renderPost = useCallback(
+    ({ item }: { item: Post }) => <PostCard post={item} videoVisible={item.id === activePostId} />,
+    [activePostId],
+  );
+  const loadMore = useCallback(() => {
+    setLimit((current) => (current >= feed.length ? current : current + PAGE_SIZE));
+  }, [feed.length]);
 
   // Dwell tracking: when a post leaves the viewport, feed its screen time into
   // the interest profile so long reads teach the feed what this user likes.
@@ -85,6 +102,7 @@ export default function Community() {
         const visibleIds = new Set(viewableItems.map((v) => v.item.id));
         for (const id of [...shownAt.current.keys()]) if (!visibleIds.has(id)) flush(id);
         for (const id of visibleIds) if (!shownAt.current.has(id)) shownAt.current.set(id, now);
+        setActivePostId(viewableItems[0]?.item.id ?? null);
       },
   );
 
@@ -102,7 +120,7 @@ export default function Community() {
         {(["foryou", "latest"] as const).map((key) => (
           <Pressable
             key={key}
-            onPress={() => setTab(key)}
+            onPress={() => { setTab(key); setLimit(PAGE_SIZE); }}
             style={[styles.tab, tab === key && styles.tabActive]}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === key }}
@@ -119,17 +137,29 @@ export default function Community() {
         ))}
       </View>
 
-      <FlatList
-        data={feed}
-        keyExtractor={(p) => p.id}
-        renderItem={({ item }) => <PostCard post={item} />}
-        ListHeaderComponent={<View style={styles.strip}><MomentsStrip /></View>}
-        ListEmptyComponent={<EmptyState icon="people-outline" title={t("community.empty")} />}
-        contentContainerStyle={styles.body}
-        ListFooterComponent={<View style={{ height: 96 }} />}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
-      />
+      {!ready && feed.length === 0 ? (
+        <View style={styles.body}>
+          <FeedSkeleton rows={3} />
+        </View>
+      ) : (
+        <FlatList
+          data={page}
+          keyExtractor={(p) => p.id}
+          renderItem={renderPost}
+          ListHeaderComponent={<View style={styles.strip}><MomentsStrip /></View>}
+          ListEmptyComponent={<EmptyState icon="people-outline" title={t("community.empty")} />}
+          contentContainerStyle={styles.body}
+          ListFooterComponent={<View style={{ height: 96 }} />}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={viewabilityConfig}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.6}
+          removeClippedSubviews
+          initialNumToRender={6}
+          maxToRenderPerBatch={6}
+          windowSize={7}
+        />
+      )}
 
       <Pressable style={styles.fab} onPress={() => router.push("/create-post")} accessibilityRole="button" accessibilityLabel={t("community.createPost")}>
         <Ionicons name="add" size={30} color={colors.navy} />

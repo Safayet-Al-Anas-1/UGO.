@@ -6,6 +6,7 @@ import type {
   Block,
   CommentLike,
   Conversation,
+  Follow,
   Message,
   Moment,
   Post,
@@ -35,12 +36,17 @@ type DataState = {
   comments: PostComment[];
   commentLikes: CommentLike[];
   blocks: Block[];
+  follows: Follow[];
   notifications: AppNotification[];
   conversations: ConversationSummary[];
   settings: UserSettings | null;
   communitySeenAt: number;
   init: (actorId: string) => Promise<void>;
   refresh: () => Promise<void>;
+  updateRequest: (request: RideRequest) => void;
+  setLike: (postId: string, userId: string, type: PostLike["type"] | null) => void;
+  removePost: (postId: string) => void;
+  restorePost: (post: Post) => void;
   markCommunitySeen: () => void;
 };
 
@@ -59,6 +65,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   comments: [],
   commentLikes: [],
   blocks: [],
+  follows: [],
   notifications: [],
   conversations: [],
   settings: null,
@@ -71,6 +78,11 @@ export const useDataStore = create<DataState>((set, get) => ({
     if (unsubscribe) unsubscribe();
     unsubscribe = backend.subscribe((e) => {
       if (e.scope.startsWith("typing:")) return;
+      // A single-ride action carries the changed row: patch just that row, no refetch.
+      if (e.request) {
+        get().updateRequest(e.request);
+        if (e.scope === "requests") return;
+      }
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => void get().refresh(), 40);
     });
@@ -81,22 +93,41 @@ export const useDataStore = create<DataState>((set, get) => ({
   refresh: async () => {
     const actorId = get().actorId;
     if (!actorId) return;
-    const [profiles, requests, moments, seen, posts, likes, comments, commentLikes, blocks, notifications, conversations, settings] = await Promise.all([
+    const [profiles, requests, moments, seen, posts, likes, comments, commentLikes, blocks, follows, notifications, conversations, settings] = await Promise.all([
       backend.listProfiles(),
       backend.listRequests(),
-      backend.listMoments(),
+      backend.listMoments(actorId),
       backend.listSeenMomentIds(actorId),
       backend.listPosts(),
       backend.listLikes(),
       backend.listComments(),
       backend.listCommentLikes(),
       backend.listBlocks(actorId),
+      backend.listFollows(),
       backend.listNotifications(actorId),
       backend.listConversations(actorId),
       backend.getSettings(actorId),
     ]);
-    set({ profiles, requests, moments, seenMomentIds: seen, posts, likes, comments, commentLikes, blocks, notifications, conversations, settings });
+    set({ profiles, requests, moments, seenMomentIds: seen, posts, likes, comments, commentLikes, blocks, follows, notifications, conversations, settings });
   },
+
+  // Replace one ride in place — used by optimistic UI and by targeted backend events.
+  updateRequest: (request) => {
+    set((s) => ({ requests: s.requests.some((r) => r.id === request.id)
+      ? s.requests.map((r) => (r.id === request.id ? request : r))
+      : [request, ...s.requests] }));
+  },
+
+  setLike: (postId, userId, type) => {
+    set((s) => {
+      const rest = s.likes.filter((l) => !(l.post_id === postId && l.user_id === userId));
+      return { likes: type ? [...rest, { post_id: postId, user_id: userId, type } as PostLike] : rest };
+    });
+  },
+
+  removePost: (postId) => set((s) => ({ posts: s.posts.filter((p) => p.id !== postId) })),
+
+  restorePost: (post) => set((s) => ({ posts: s.posts.some((p) => p.id === post.id) ? s.posts : [post, ...s.posts] })),
 
   markCommunitySeen: () => {
     const actorId = get().actorId;
@@ -119,6 +150,12 @@ export function blockedUserIds(blocks: Block[], actorId: string | null | undefin
   }
   return ids;
 }
+
+export const isFollowing = (follows: Follow[], followerId: string | null | undefined, followingId: string | null | undefined): boolean =>
+  !!followerId && !!followingId && follows.some((f) => f.follower_id === followerId && f.following_id === followingId);
+
+export const followerCount = (follows: Follow[], userId: string | null | undefined): number =>
+  userId ? follows.filter((f) => f.following_id === userId).length : 0;
 
 /** True only when the current user did the blocking (drives unblock UI). */
 export const iBlocked = (blocks: Block[], actorId: string | null | undefined, otherId: string | null | undefined): boolean =>

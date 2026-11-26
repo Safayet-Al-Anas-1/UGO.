@@ -8,12 +8,13 @@ import { StepName } from "@/features/onboarding/StepName";
 import { StepContact } from "@/features/onboarding/StepContact";
 import { StepUniversityId } from "@/features/onboarding/StepUniversityId";
 import { StepEmail } from "@/features/onboarding/StepEmail";
+import { StepPassword } from "@/features/onboarding/StepPassword";
 import { StepIdCard } from "@/features/onboarding/StepIdCard";
-import { StepFace } from "@/features/onboarding/StepFace";
 import { StepDone } from "@/features/onboarding/StepDone";
 import { spacing } from "@/constants/theme";
 
-const STEPS = [StepPhoto, StepName, StepContact, StepUniversityId, StepEmail, StepIdCard, StepFace, StepDone];
+// Email → code → ID card (front + back) → name, password, profile.
+const STEPS = [StepEmail, StepName, StepPassword, StepPhoto, StepContact, StepUniversityId, StepIdCard, StepDone];
 
 export default function Onboarding() {
   const step = useOnboardingStore((s) => s.step);

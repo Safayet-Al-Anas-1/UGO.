@@ -194,7 +194,7 @@ export default function SearchScreen() {
                 <Pressable
                   key={profile.id}
                   style={styles.row}
-                  onPress={() => void openChat(profile)}
+                  onPress={() => router.push({ pathname: "/user/[id]", params: { id: profile.id } })}
                   disabled={isMe}
                   accessibilityRole="button"
                   accessibilityLabel={displayName(profile)}
@@ -216,7 +216,14 @@ export default function SearchScreen() {
                   {chatBusy === profile.id ? (
                     <ActivityIndicator size="small" color={colors.primary} />
                   ) : isMe ? null : (
-                    <Ionicons name="chatbubble-outline" size={20} color={colors.textMuted} />
+                    <Pressable
+                      onPress={() => void openChat(profile)}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("profile.message")}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="chatbubble-outline" size={20} color={colors.textMuted} />
+                    </Pressable>
                   )}
                 </Pressable>
               );

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet, Image, Alert, Platform } from "react-native";
+import { View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet, Alert, Platform } from "react-native";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -12,7 +13,7 @@ import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { estimateRoute, searchPlaces, formatBdt, DHAKA_CENTER, type LatLng, type Place } from "@/lib/dhaka";
 import { bikeFare, carFare, parcelFare, platformChargeFor, PRICING } from "@/config/pricing";
-import type { ServiceType, ParcelDetails, PlatformSummary } from "@/lib/types";
+import type { ServiceType, ParcelDetails } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
 import { useLocationStore } from "@/stores/locationStore";
 import { toast } from "@/stores/toastStore";
@@ -81,16 +82,6 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   }, [routeInfo, service, seats]);
   const platformCharge = routeInfo && service !== "parcel" ? platformChargeFor(fare) : 0;
 
-  // Dues/suspension is reloaded every time the sheet opens so the notice is current.
-  const [summary, setSummary] = useState<PlatformSummary | null>(null);
-  useEffect(() => {
-    if (!visible || !actorId) return;
-    let cancelled = false;
-    void backend.getPlatformSummary(actorId).then((s) => { if (!cancelled) setSummary(s); });
-    return () => { cancelled = true; };
-  }, [visible, actorId]);
-  const needsPayment = !!summary && summary.unpaidCount >= PRICING.reminderAfterUnpaidRides;
-
   // Permission is requested when the rider opens the booking sheet, never at app launch.
   useEffect(() => {
     if (!visible) return;
@@ -123,10 +114,6 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
 
   async function confirm() {
     if (!actorId || busy) return;
-    if (summary?.suspended) {
-      toast(t("ride.accountSuspended"), "danger");
-      return;
-    }
     if (!destination) {
       toast(t("ride.chooseDestinationFirst"), "info");
       destInputRef.current?.focus();
@@ -151,9 +138,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
       onClose();
       router.push(`/request/${req.id}`);
     } catch (e) {
-      const msg = e instanceof Error && e.message === "suspended" ? t("ride.accountSuspended") : e instanceof Error ? e.message : t("common.error");
-      if (e instanceof Error && e.message === "suspended") setSummary((s) => (s ? { ...s, suspended: true } : s));
-      toast(msg, "danger");
+      toast(e instanceof Error ? e.message : t("common.error"), "danger");
     } finally {
       setBusy(false);
     }
@@ -171,22 +156,6 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
           </View>
 
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            {summary?.suspended ? (
-              <View style={[styles.notice, { backgroundColor: colors.dangerSoft }]}>
-                <Ionicons name="ban-outline" size={18} color={colors.danger} />
-                <Text style={[styles.noticeText, { color: colors.danger }]}>
-                  {t("ride.suspendedNotice", { reason: summary.due ? `${summary.due} TK` : t("ride.unpaidCharges") })}
-                </Text>
-              </View>
-            ) : needsPayment ? (
-              <View style={[styles.notice, { backgroundColor: colors.warningSoft }]}>
-                <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
-                <Text style={[styles.noticeText, { color: colors.text }]}>
-                  {t("ride.payChargeNotice", { count: summary?.unpaidCount ?? 0, due: summary?.due ?? 0 })}
-                </Text>
-              </View>
-            ) : null}
-
             <View style={styles.services}>
               <Chip label={t("ride.bike")} icon="bicycle-outline" active={service === "bike"} onPress={() => setService("bike")} />
               <Chip label={t("ride.car")} icon="car-sport-outline" active={service === "car"} onPress={() => setService("car")} />
@@ -331,23 +300,32 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
 
             {routeInfo && service !== "parcel" ? (
               <View style={styles.chargeRow}>
-                <Ionicons name="receipt-outline" size={16} color={colors.textMuted} />
-                <Text style={styles.chargeText}>
-                  {t("ride.platformCharge", { amount: platformCharge })}{" "}
-                  {t("ride.platformChargeTiers", {
-                    low: PRICING.platformFee.under50,
-                    mid: PRICING.platformFee.under100,
-                    high: PRICING.platformFee.from100,
-                  })}
-                </Text>
+                <Ionicons name="shield-checkmark-outline" size={16} color={colors.textMuted} />
+                <Text style={styles.chargeText}>{t("ride.serviceChargeByRider", { amount: platformCharge })}</Text>
+              </View>
+            ) : null}
+
+            {routeInfo && service !== "parcel" ? (
+              <View style={styles.chargeSummary}>
+                <Text style={styles.chargeSummaryLabel}>{t("ride.serviceChargeBreakdown")}</Text>
+                <View style={styles.chargeSummaryRow}>
+                  <Text style={styles.chargeSummaryFare}>{t("ride.fare")}</Text>
+                  <Text style={styles.chargeSummaryValue}>{formatBdt(fare)}</Text>
+                </View>
+                <View style={styles.chargeSummaryRow}>
+                  <Text style={styles.chargeSummaryFare}>{t("ride.serviceCharge")}</Text>
+                  <Text style={[styles.chargeSummaryValue, { color: colors.danger }]}>{formatBdt(platformCharge)}</Text>
+                </View>
+                <View style={[styles.chargeSummaryRow, styles.chargeSummaryNet]}>
+                  <Text style={styles.chargeSummaryFare}>{t("ride.netEarnings")}</Text>
+                  <Text style={styles.chargeSummaryNetValue}>{formatBdt(Math.max(0, fare - platformCharge))}</Text>
+                </View>
               </View>
             ) : null}
           </ScrollView>
 
           <View style={styles.footer}>
-            {summary?.suspended ? (
-              <Text style={[styles.footerHint, { color: colors.danger }]}>{t("ride.accountSuspended")}</Text>
-            ) : !canConfirm ? (
+            {!canConfirm ? (
               <Text style={styles.footerHint}>
                 {!destination ? t("ride.chooseDestinationFirst") : t("ride.parcelContactRequired")}
               </Text>
@@ -355,7 +333,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
             <Button
               title={busy ? t("ride.creating") : !destination ? t("ride.chooseDestination") : service === "parcel" ? t("ride.sendParcel") : t("ride.requestRide")}
               onPress={() => void confirm()}
-              disabled={busy || !!summary?.suspended}
+              disabled={busy}
               loading={busy}
               variant="secondary"
             />
@@ -436,6 +414,13 @@ const styles = StyleSheet.create({
   quoteValue: { fontSize: 18, fontWeight: "800", color: colors.text },
   quoteLabel: { fontSize: 12, color: colors.textMuted },
   quoteDivider: { width: 1, height: 32, backgroundColor: colors.border },
+  chargeSummary: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
+  chargeSummaryLabel: { fontSize: 12, color: colors.textMuted, fontWeight: "700", marginBottom: spacing.sm },
+  chargeSummaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  chargeSummaryFare: { fontSize: 15, color: colors.textMuted },
+  chargeSummaryValue: { fontSize: 15, fontWeight: "700", color: colors.text },
+  chargeSummaryNet: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.xs, paddingTop: spacing.sm },
+  chargeSummaryNetValue: { fontSize: 18, fontWeight: "800", color: colors.success },
   hint: { textAlign: "center", color: colors.textMuted, fontSize: 13, padding: spacing.sm },
   footer: { padding: spacing.lg, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
   footerHint: { fontSize: 12, color: colors.textMuted, fontWeight: "600", textAlign: "center", marginBottom: spacing.sm },

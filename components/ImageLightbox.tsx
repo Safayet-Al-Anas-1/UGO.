@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { Modal, View, Text, Pressable, Image, StyleSheet, useWindowDimensions } from "react-native";
+import { Modal, View, Text, Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { colors, radius, spacing } from "@/constants/theme";
@@ -237,7 +238,8 @@ export function ImageLightbox({ visible, images, index = 0, onClose }: Props) {
           >
             <Image
               source={{ uri }}
-              resizeMode="contain"
+              contentFit="contain"
+              cachePolicy="memory-disk"
               style={[
                 styles.image,
                 {

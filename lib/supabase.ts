@@ -7,6 +7,7 @@ import { createDemoClient } from "./demoClient";
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
 const anon = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
+export const supabaseUrl = url;
 export const isSupabaseConfigured = url.startsWith("https://") && anon.length > 20;
 export const isDemoMode = !isSupabaseConfigured;
 

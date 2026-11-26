@@ -12,9 +12,9 @@ import { useT } from "@/i18n";
 import { backend, isDemoMode } from "@/lib/backend";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { displayName } from "@/lib/types";
-import type { PlatformSummary, RideRating } from "@/lib/types";
+import type { RideRating, RideRequest } from "@/lib/types";
 import { estimateRoute, formatBdt } from "@/lib/dhaka";
-import { platformChargeFor, PRICING } from "@/config/pricing";
+import { platformChargeFor } from "@/config/pricing";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { useLocationStore } from "@/stores/locationStore";
@@ -51,7 +51,8 @@ export default function RequestDetail() {
   const profiles = useDataStore((s) => s.profiles);
   const ready = useDataStore((s) => s.ready);
   const [busy, setBusy] = useState(false);
-  const [platform, setPlatform] = useState<PlatformSummary | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const updateRequest = useDataStore((s) => s.updateRequest);
   const [ratings, setRatings] = useState<RideRating[]>([]);
   const [endOpen, setEndOpen] = useState(false);
   const [endReason, setEndReason] = useState("");
@@ -61,13 +62,6 @@ export default function RequestDetail() {
   const [ratingBusy, setRatingBusy] = useState(false);
   const gpsCoords = useLocationStore((s) => s.coords);
   const gpsPermission = useLocationStore((s) => s.permission);
-
-  useEffect(() => {
-    if (!actorId) return;
-    let cancelled = false;
-    void backend.getPlatformSummary(actorId).then((s) => { if (!cancelled) setPlatform(s); });
-    return () => { cancelled = true; };
-  }, [actorId, id, requests]);
 
   useEffect(() => {
     if (!actorId || !id) return;
@@ -118,9 +112,62 @@ export default function RequestDetail() {
   const eta = request.acceptor_location ? estimateRoute(request.acceptor_location, request.pickup).durationMin : request.duration_min;
   const activeTrip = ["taken", "on_the_way", "picked_up"].includes(request.status);
 
-  async function run(fn: () => Promise<unknown>, msg?: string) {
+  // Optimistic ride actions: the screen updates on tap, the backend call follows.
+  // If it fails the previous row is restored and the user is told it is retryable.
+  async function cancelRide(rebroadcast = false) {
+    if (!actorId || cancelling) return;
+    setCancelling(true);
+    const previous = request;
+    const optimistic: RideRequest = rebroadcast
+      ? { ...previous, status: "open", acceptor_id: null, acceptor_location: null, taken_at: null }
+      : { ...previous, status: "cancelled" };
+    updateRequest(optimistic);
+    toast(t(rebroadcast ? "ride.requestAgainAvailable" : "ride.cancelDone"), "success");
+    try {
+      const res = await backend.cancelRequest(actorId, previous.id);
+      if (!res.ok) throw new Error("cancel_failed");
+    } catch {
+      updateRequest(previous);
+      toast(t("ride.cancelFailed"), "danger");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  async function acceptRequest() {
+    if (!actorId || busy) return;
     setBusy(true);
-    try { await fn(); if (msg) toast(msg, "success"); } finally { setBusy(false); }
+    const previous = request;
+    updateRequest({ ...previous, status: "taken", acceptor_id: actorId, taken_at: new Date().toISOString() });
+    try {
+      const res = await backend.acceptRequest(actorId, previous.id);
+      if (!res.ok) {
+        updateRequest(previous);
+        const msg = res.reason === "taken" ? t("ride.alreadyTaken") : res.reason === "suspended" ? t("ride.accountSuspended") : t("ride.cantAcceptOwn");
+        toast(msg, "danger");
+      }
+    } catch {
+      updateRequest(previous);
+      toast(t("common.error"), "danger");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function advance(status: "on_the_way" | "picked_up") {
+    if (!actorId || busy) return;
+    setBusy(true);
+    const previous = request;
+    updateRequest({ ...previous, status });
+    try {
+      const res = await backend.advanceRequest(actorId, previous.id, status);
+      if (!res.ok) updateRequest(previous);
+    } catch {
+      updateRequest(previous);
+      toast(t("common.error"), "danger");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function openChat() {
@@ -223,28 +270,48 @@ export default function RequestDetail() {
             ) : null}
             <View style={styles.sumStat}><Text style={[styles.sumValue, { color: colors.primary }]}>{formatBdt(request.fare)}</Text><Text style={styles.sumLabel}>{t("ride.fare")}</Text></View>
           </View>
-          {isRequester && request.service !== "parcel" ? (
+          {request.service !== "parcel" ? (
             <View style={styles.chargeRow}>
-              <Ionicons name="receipt-outline" size={15} color={colors.textMuted} />
-              <Text style={styles.chargeText}>
-                {request.status === "completed"
-                  ? t("ride.chargeAdded", { amount: platformChargeFor(request.fare) })
-                  : t("ride.chargePending", { amount: platformChargeFor(request.fare) })}
-              </Text>
+              <Ionicons name="shield-checkmark-outline" size={15} color={colors.textMuted} />
+              <Text style={styles.chargeText}>{t("ride.serviceChargeByRider", { amount: platformChargeFor(request.fare) })}</Text>
             </View>
           ) : null}
         </Card>
 
-        {isRequester && platform?.suspended ? (
-          <View style={[styles.notice, { backgroundColor: colors.dangerSoft }]}>
-            <Ionicons name="ban-outline" size={18} color={colors.danger} />
-            <Text style={[styles.noticeText, { color: colors.danger }]}>{t("ride.suspendedNotice", { reason: `${platform.due} TK` })}</Text>
-          </View>
-        ) : isRequester && platform && platform.unpaidCount >= PRICING.reminderAfterUnpaidRides ? (
-          <View style={[styles.notice, { backgroundColor: colors.warningSoft }]}>
-            <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
-            <Text style={styles.noticeText}>{t("ride.payChargeNotice", { count: platform.unpaidCount, due: platform.due })}</Text>
-          </View>
+        {isAcceptor && request.status === "completed" && request.service !== "parcel" ? (
+          <Card style={{ gap: spacing.sm }}>
+            <Text style={styles.cardTitle}>{t("ride.yourEarnings")}</Text>
+            <View style={styles.earningRow}>
+              <Text style={styles.earningLabel}>{t("ride.fare")}</Text>
+              <Text style={styles.earningValue}>{formatBdt(request.fare)}</Text>
+            </View>
+            <View style={styles.earningRow}>
+              <Text style={styles.earningLabel}>{t("ride.serviceCharge")}</Text>
+              <Text style={[styles.earningValue, { color: colors.danger }]}>−{formatBdt(platformChargeFor(request.fare))}</Text>
+            </View>
+            <View style={[styles.earningRow, styles.earningTotal]}>
+              <Text style={styles.earningTotalLabel}>{t("ride.netEarnings")}</Text>
+              <Text style={styles.earningTotalValue}>{formatBdt(Math.max(0, request.fare - platformChargeFor(request.fare)))}</Text>
+            </View>
+          </Card>
+        ) : null}
+
+        {isAcceptor && request.status === "completed" && request.service !== "parcel" ? (
+                      <Card style={styles.chargeSummary}>
+              <Text style={styles.chargeSummaryLabel}>{t("ride.serviceChargeBreakdown")}</Text>
+              <View style={styles.chargeSummaryRow}>
+                <Text style={styles.chargeSummaryFare}>{t("ride.fare")}</Text>
+                <Text style={styles.chargeSummaryValue}>{formatBdt(request.fare)}</Text>
+              </View>
+              <View style={styles.chargeSummaryRow}>
+                <Text style={styles.chargeSummaryFare}>{t("ride.serviceCharge")}</Text>
+                <Text style={[styles.chargeSummaryValue, { color: colors.danger }]}>{formatBdt(platformChargeFor(request.fare))}</Text>
+              </View>
+              <View style={[styles.chargeSummaryRow, styles.chargeSummaryNet]}>
+                <Text style={styles.chargeSummaryFare}>{t("ride.netEarnings")}</Text>
+                <Text style={styles.chargeSummaryNetValue}>{formatBdt(Math.max(0, request.fare - platformChargeFor(request.fare)))}</Text>
+              </View>
+            </Card>
         ) : null}
 
         {/* Parcel details */}
@@ -273,7 +340,7 @@ export default function RequestDetail() {
           <Card style={styles.searchingCard}>
             <SearchingPulse />
             <Text style={styles.searchingText}>{t("ride.searching")}</Text>
-            <Button title={t("ride.cancel")} variant="ghost" onPress={() => void run(() => backend.cancelRequest(actorId!, request.id))} />
+            <Button title={t("ride.cancel")} variant="ghost" loading={cancelling} disabled={cancelling} onPress={() => void cancelRide()} />
             {isDemoMode ? (
               <Pressable onPress={() => void simulate()} style={styles.simBtn} accessibilityRole="button">
                 <Ionicons name="flask-outline" size={16} color={colors.primary} />
@@ -287,15 +354,22 @@ export default function RequestDetail() {
         {isRequester && activeTrip && acceptor ? (
           <Card style={styles.driverCard}>
             <View style={styles.driverHead}>
-              <Avatar profile={acceptor} size={56} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.driverName}>{displayName(acceptor)}</Text>
-                <View style={styles.driverMeta}>
-                  <Ionicons name="star" size={14} color={colors.accent} />
-                  <Text style={styles.driverRating}>{acceptor.rating.toFixed(1)}</Text>
-                  <Text style={styles.driverVehicle} numberOfLines={1}>{vehicle}</Text>
+              <Pressable
+                style={styles.headUser}
+                onPress={() => router.push({ pathname: "/user/[id]", params: { id: acceptor.id } })}
+                accessibilityRole="button"
+                accessibilityLabel={displayName(acceptor)}
+              >
+                <Avatar profile={acceptor} size={56} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.driverName}>{displayName(acceptor)}</Text>
+                  <View style={styles.driverMeta}>
+                    <Ionicons name="star" size={14} color={colors.accent} />
+                    <Text style={styles.driverRating}>{acceptor.rating.toFixed(1)}</Text>
+                    <Text style={styles.driverVehicle} numberOfLines={1}>{vehicle}</Text>
+                  </View>
                 </View>
-              </View>
+              </Pressable>
               <View style={styles.etaBadge}><Text style={styles.etaValue}>{eta}</Text><Text style={styles.etaLabel}>min</Text></View>
             </View>
             <View style={styles.liveRow}><View style={styles.liveDot} /><Text style={styles.liveText}>{t("ride.liveLocation")} · {t(`status.${request.status}`)}</Text></View>
@@ -335,11 +409,11 @@ export default function RequestDetail() {
               <Button title={t("ride.call")} variant="ghost" onPress={call} style={{ flex: 1 }} />
               <Button title={t("ride.chat")} variant="ghost" onPress={() => void openChat()} style={{ flex: 1 }} />
             </View>
-            {request.status === "taken" ? <Button title={t("ride.startTrip")} variant="primary" loading={busy} onPress={() => void run(() => backend.advanceRequest(actorId!, request.id, "on_the_way"))} /> : null}
-            {request.status === "on_the_way" ? <Button title={t("ride.markPickedUp")} variant="primary" loading={busy} onPress={() => void run(() => backend.advanceRequest(actorId!, request.id, "picked_up"))} /> : null}
+            {request.status === "taken" ? <Button title={t("ride.startTrip")} variant="primary" loading={busy} onPress={() => void advance("on_the_way")} /> : null}
+            {request.status === "on_the_way" ? <Button title={t("ride.markPickedUp")} variant="primary" loading={busy} onPress={() => void advance("picked_up")} /> : null}
             <Button title={t("ride.endRide")} variant="danger" loading={busy} onPress={openEnd} />
             {["taken", "on_the_way"].includes(request.status) ? (
-              <Button title={t("ride.acceptorCancel")} variant="ghost" onPress={() => void run(() => backend.cancelRequest(actorId!, request.id), t("ride.requestAgainAvailable"))} />
+              <Button title={t("ride.acceptorCancel")} variant="ghost" loading={cancelling} disabled={cancelling} onPress={() => void cancelRide(true)} />
             ) : null}
           </Card>
         ) : null}
@@ -347,13 +421,7 @@ export default function RequestDetail() {
         {/* Other member: accept open request */}
         {!isRequester && !isAcceptor && request.status === "open" ? (
           <View style={{ gap: spacing.sm }}>
-            <Button title={t("ride.accept")} variant="primary" loading={busy} onPress={() => void run(async () => {
-              const res = await backend.acceptRequest(actorId!, request.id);
-              if (!res.ok) {
-                const msg = res.reason === "taken" ? t("ride.alreadyTaken") : res.reason === "suspended" ? t("ride.accountSuspended") : t("ride.cantAcceptOwn");
-                toast(msg, "danger");
-              }
-            })} />
+            <Button title={t("ride.accept")} variant="primary" loading={busy} onPress={() => void acceptRequest()} />
             <Button title={t("common.cancel")} variant="ghost" onPress={() => router.back()} />
           </View>
         ) : null}
@@ -481,6 +549,19 @@ const styles = StyleSheet.create({
   sumLabel: { fontSize: 12, color: colors.textMuted },
   chargeRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
   chargeText: { flex: 1, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
+  earningRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  earningLabel: { fontSize: 14, color: colors.textMuted },
+  earningValue: { fontSize: 14, fontWeight: "700", color: colors.text },
+  earningTotal: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, marginTop: spacing.xs },
+  earningTotalLabel: { fontSize: 15, fontWeight: "800", color: colors.text },
+  earningTotalValue: { fontSize: 18, fontWeight: "800", color: colors.success },
+  chargeSummary: { gap: spacing.sm },
+  chargeSummaryLabel: { fontSize: 13, fontWeight: "800", color: colors.textMuted, textTransform: "uppercase", letterSpacing: 0.5 },
+  chargeSummaryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  chargeSummaryFare: { fontSize: 14, color: colors.textMuted },
+  chargeSummaryValue: { fontSize: 14, fontWeight: "700", color: colors.text },
+  chargeSummaryNet: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, marginTop: spacing.xs },
+  chargeSummaryNetValue: { fontSize: 17, fontWeight: "800", color: colors.success },
   notice: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
   noticeText: { flex: 1, fontSize: 13, fontWeight: "600", color: colors.text, lineHeight: 18 },
   cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
@@ -495,6 +576,7 @@ const styles = StyleSheet.create({
   simText: { color: colors.primary, fontSize: 13, fontWeight: "700" },
   driverCard: { gap: spacing.md },
   driverHead: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  headUser: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
   driverName: { fontSize: 18, fontWeight: "800", color: colors.text },
   driverMeta: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 },
   driverRating: { fontSize: 13, fontWeight: "700", color: colors.text },

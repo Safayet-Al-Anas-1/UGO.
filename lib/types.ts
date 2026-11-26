@@ -1,6 +1,8 @@
 import type { LatLng } from "./dhaka";
 
-export type VerificationStatus = "pending" | "verified" | "rejected";
+// Admin review states for a student ID card. "approved" replaces the old
+// face-verification "verified" state; face checks were removed entirely.
+export type VerificationStatus = "pending" | "approved" | "rejected";
 
 export type Profile = {
   id: string;
@@ -12,6 +14,7 @@ export type Profile = {
   phone: string;
   address: string;
   avatar_path: string | null;
+  bio?: string | null;
   rating: number;
   is_provider: boolean;
   created_at: string;
@@ -24,10 +27,11 @@ export type Profile = {
 export type Verification = {
   id: string;
   user_id: string;
-  id_card_path: string;
-  selfie_paths: string[];
+  id_card_front_path: string;
+  id_card_back_path: string;
   status: VerificationStatus;
   reviewer_notes: string | null;
+  reviewed_at: string | null;
   created_at: string;
 };
 
@@ -78,6 +82,7 @@ export type RideRequest = {
 
 // ---- Moments ----
 export type MomentMedia = "photo" | "video" | "text";
+export type MomentVisibility = "public" | "followers";
 export type Moment = {
   id: string;
   user_id: string;
@@ -87,18 +92,22 @@ export type Moment = {
   bg_color: string | null;
   text_color?: string | null;
   caption: string | null;
+  visibility?: MomentVisibility;
   created_at: string;
   expires_at: string;
   edited_at?: string | null;
 };
-export type MomentView = { moment_id: string; viewer_id: string; viewed_at: string };
+export type MomentView = { moment_id: string; viewer_id: string; viewed_at: string; reaction?: string | null };
 
 // ---- Community ----
+export type MediaKind = "image" | "video";
 export type Post = {
   id: string;
   user_id: string;
   text: string;
   image_paths: string[];
+  // Parallel to image_paths. Older posts have no entry and are treated as images.
+  media_types?: MediaKind[];
   created_at: string;
   edited_at?: string | null;
 };
@@ -106,6 +115,7 @@ export type ReactionType = "like" | "love" | "haha" | "wow" | "sad" | "angry" | 
 export type PostLike = { post_id: string; user_id: string; type: ReactionType };
 export type CommentLike = { comment_id: string; user_id: string; type: ReactionType };
 export type Block = { blocker_id: string; blocked_id: string; created_at: string };
+export type Follow = { follower_id: string; following_id: string; created_at: string };
 export type PostComment = {
   id: string;
   post_id: string;
@@ -201,6 +211,13 @@ export type Conversation = {
   title: string | null;
 };
 export type ConversationMember = { conversation_id: string; user_id: string };
+export type ReplyTargetType = "moment" | "post";
+export type MessageReplyContext = {
+  type: ReplyTargetType;
+  id: string;
+  excerpt: string | null;
+  thumb: string | null;
+};
 export type Message = {
   id: string;
   conversation_id: string;
@@ -210,6 +227,12 @@ export type Message = {
   attachment_kind?: MessageAttachmentKind | null;
   attachment_name?: string | null;
   duration_sec?: number | null;
+  /** Small JPEG for a video message, so the chat list never loads the video. */
+  video_thumb_path?: string | null;
+  reply_to_type?: ReplyTargetType | null;
+  reply_to_id?: string | null;
+  reply_excerpt?: string | null;
+  reply_thumb?: string | null;
   created_at: string;
   read_by: string[];
   edited_at?: string | null;
@@ -231,6 +254,7 @@ type ProfileInsert = {
   phone?: string;
   address?: string;
   avatar_path?: string | null;
+  bio?: string | null;
   rating?: number;
   is_provider?: boolean;
   created_at?: string;
@@ -243,10 +267,11 @@ type ProfileInsert = {
 type VerificationInsert = {
   id?: string;
   user_id: string;
-  id_card_path: string;
-  selfie_paths?: string[];
+  id_card_front_path: string;
+  id_card_back_path: string;
   status?: VerificationStatus;
   reviewer_notes?: string | null;
+  reviewed_at?: string | null;
   created_at?: string;
 };
 

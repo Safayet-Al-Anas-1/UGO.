@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, Image, KeyboardAvoidingView, Platform, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, KeyboardAvoidingView, Platform, Modal } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -35,6 +36,9 @@ const DEMO_REPLIES = [
 ];
 
 type Draft = { kind: Exclude<MessageAttachmentKind, "voice">; uri: string; name: string };
+
+// Monotonic id for an optimistically-rendered message, replaced by the saved row.
+let pendingSeq = 0;
 
 function formatDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
@@ -126,10 +130,27 @@ export default function Conversation() {
       return;
     }
     if (!body && !imageUri && !attachment) return;
+    // Optimistic: the bubble and cleared input appear on tap; on failure both revert.
+    const pending: Message = {
+      id: `pending-${++pendingSeq}`,
+      conversation_id: id,
+      sender_id: actorId,
+      text: body || null,
+      image_path: imageUri,
+      attachment_kind: attachment?.kind ?? (imageUri ? "image" : null),
+      attachment_name: attachment?.name ?? null,
+      duration_sec: attachment?.duration ?? null,
+      created_at: new Date().toISOString(),
+      read_by: [actorId],
+    };
+    setMessages((prev) => [...prev, pending]);
+    setText("");
     try {
-      await backend.sendMessage(actorId, id, body || null, imageUri, attachment);
-      setText("");
+      const saved = await backend.sendMessage(actorId, id, body || null, imageUri, attachment);
+      setMessages((prev) => prev.map((m) => (m.id === pending.id ? saved : m)));
     } catch (e) {
+      setMessages((prev) => prev.filter((m) => m.id !== pending.id));
+      setText(body);
       toast(e instanceof Error && e.message === "blocked" ? t("chat.blockedCannotMessage") : t("common.error"), "danger");
       return;
     }
@@ -158,7 +179,15 @@ export default function Conversation() {
   async function removeMessage(m: Message) {
     if (!actorId) return;
     setActionMsg(null);
-    if (await backend.deleteMessage(actorId, m.id)) toast(t("chat.messageDeleted"), "success");
+    // Optimistic: the bubble disappears immediately and comes back if the delete fails.
+    setMessages((prev) => prev.filter((x) => x.id !== m.id));
+    try {
+      if (await backend.deleteMessage(actorId, m.id)) toast(t("chat.messageDeleted"), "success");
+      else setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+    } catch {
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      toast(t("common.error"), "danger");
+    }
   }
 
   async function blockContact() {
@@ -259,11 +288,18 @@ export default function Conversation() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
         <IconButton name="arrow-back" onPress={() => router.back()} label={t("common.back")} />
-        <Avatar profile={other} size={38} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.headerName} numberOfLines={1}>{displayName(other)}</Text>
-          <Text style={styles.headerStatus}>{typing ? t("chat.typing") : t("chat.online")}</Text>
-        </View>
+        <Pressable
+          style={styles.headerUser}
+          onPress={() => other ? router.push({ pathname: "/user/[id]", params: { id: other.id } }) : undefined}
+          accessibilityRole="button"
+          accessibilityLabel={displayName(other)}
+        >
+          <Avatar profile={other} size={38} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerName} numberOfLines={1}>{displayName(other)}</Text>
+            <Text style={styles.headerStatus}>{typing ? t("chat.typing") : t("chat.online")}</Text>
+          </View>
+        </Pressable>
         {!blocked ? (
           <>
             <IconButton
@@ -317,6 +353,25 @@ export default function Conversation() {
                   delayLongPress={350}
                   style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}
                 >
+                  {m.reply_to_type ? (
+                    <View style={[styles.contextCard, mine && styles.contextCardMine]}>
+                      {m.reply_thumb ? (
+                        <Image source={{ uri: m.reply_thumb }} style={styles.contextThumb} contentFit="cover" cachePolicy="memory-disk" />
+                      ) : (
+                        <View style={[styles.contextThumb, styles.contextFallback]}>
+                          <Ionicons name={m.reply_to_type === "moment" ? "flash-outline" : "newspaper-outline"} size={16} color={mine ? colors.white : colors.primary} />
+                        </View>
+                      )}
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.contextLabel, mine && { color: "rgba(255,255,255,0.85)" }]}>
+                          {m.reply_to_type === "moment" ? t("chat.repliedToMoment") : t("chat.repliedToPost")}
+                        </Text>
+                        {m.reply_excerpt ? (
+                          <Text style={[styles.contextText, mine && { color: "rgba(255,255,255,0.95)" }]} numberOfLines={1}>{m.reply_excerpt}</Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : null}
                   {kind === "image" && m.image_path ? (
                     <Pressable
                       onPress={() =>
@@ -328,7 +383,7 @@ export default function Conversation() {
                       accessibilityRole="imagebutton"
                       accessibilityLabel={t("community.viewImage")}
                     >
-                      <Image source={{ uri: m.image_path }} style={styles.bubbleImage} resizeMode="cover" />
+                      <Image source={{ uri: m.image_path }} style={styles.bubbleImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={m.image_path} />
                     </Pressable>
                   ) : null}
                   {kind === "video" && m.image_path ? <VideoBubble uri={m.image_path} /> : null}
@@ -563,7 +618,7 @@ export default function Conversation() {
 
             <View style={styles.previewBody}>
               {draft?.kind === "image" ? (
-                <Image source={{ uri: draft.uri }} style={styles.previewImage} resizeMode="contain" />
+                <Image source={{ uri: draft.uri }} style={styles.previewImage} contentFit="contain" />
               ) : null}
               {draft?.kind === "video" ? <VideoBubble uri={draft.uri} /> : null}
               {draft?.kind === "file" ? (
@@ -609,6 +664,7 @@ export default function Conversation() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  headerUser: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   headerName: { fontSize: 16, fontWeight: "800", color: colors.text },
   headerStatus: { fontSize: 12, color: colors.success, fontWeight: "600" },
   blockedBanner: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.dangerSoft, borderBottomWidth: 1, borderBottomColor: colors.border },
@@ -622,6 +678,12 @@ const styles = StyleSheet.create({
   bubble: { borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, maxWidth: "100%" },
   bubbleMine: { backgroundColor: colors.primary, borderBottomRightRadius: 4 },
   bubbleTheirs: { backgroundColor: colors.surface, borderBottomLeftRadius: 4, borderWidth: 1, borderColor: colors.border },
+  contextCard: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.surfaceAlt, borderRadius: radius.md, padding: spacing.xs, marginBottom: spacing.xs },
+  contextCardMine: { backgroundColor: "rgba(255,255,255,0.18)" },
+  contextThumb: { width: 38, height: 38, borderRadius: radius.sm },
+  contextFallback: { backgroundColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center" },
+  contextLabel: { fontSize: 10, fontWeight: "800", color: colors.primary, textTransform: "uppercase", letterSpacing: 0.4 },
+  contextText: { fontSize: 12, color: colors.text, marginTop: 1 },
   bubbleText: { fontSize: 15, color: colors.text, lineHeight: 21 },
   bubbleImage: { width: 200, height: 160, borderRadius: radius.md, marginBottom: 4 },
   bubbleMeta: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, marginTop: 3 },

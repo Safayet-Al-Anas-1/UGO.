@@ -137,6 +137,16 @@ your Supabase project for reliable delivery instead of the rate-limited default.
 can open Gmail and read an inbox — the code arriving in that inbox is the proof that
 the address belongs to you.
 
+**Onboarding email verification:** after sign-in, onboarding asks for the same
+`@ulab.edu.bd` address and emails its own 6-digit code, again fully automatically.
+The code is generated in Postgres (`gen_random_bytes`), stored only as a salted
+hash, expires after 10 minutes, works once, and burns after 5 wrong attempts; sending
+is limited to 3 codes per email, 6 per device and 12 per IP per hour with a 60 second
+resend cooldown. The account can only be created after the address is verified. In
+demo mode the code is shown on screen instead of emailed (nothing is sent). Live mode
+uses the `email-verification` Edge Function with Resend — deploy and secret setup are
+documented in [`supabase/functions/email-verification/README.md`](supabase/functions/email-verification/README.md).
+
 **Try the full loop:** sign in as Rafi and request a ride → switch to Nusrat and accept
 it from the open feed → Rafi gets a notification and sees Nusrat's card + live location,
 and a chat thread opens between them. Sign in as a third account to see the request
@@ -252,6 +262,9 @@ rating, admin-only ratings feed, and location pings saved for both parties).
 - **Web:** `npm run export:web`, then host the `dist/` folder on any static host.
 - **Native:** `eas build --profile production` (run `eas init` once to attach an EAS
   project; see `eas.json`).
+- **Before any store build:** `npm run release:check` — validates the version codes,
+  icons, bundle ids and environment, and warns if the app is still on the demo
+  backend. Full runbook: [`LAUNCH.md`](LAUNCH.md).
 
 ---
 
@@ -261,8 +274,9 @@ rating, admin-only ratings feed, and location pings saved for both parties).
 app/            expo-router screens — (auth), (onboarding), (tabs), and stack routes
 features/       ride (map, booking, request card), moments (strip, viewer, create),
                 community (post card, comments sheet, reactions)
-components/     shared UI (Button, Card, Avatar, Toast, ImageLightbox, …)
-stores/         zustand stores (auth, data, interest, toast, onboarding)
+components/     shared UI (Button, Card, Avatar, Toast, ImageLightbox, chat bubbles, …)
+scripts/        release preflight (npm run release:check)
+stores/         zustand stores (auth, data, interest, toast, onboarding, video, chat uploads)
 lib/            backend adapter, demo backend, recommendation model, Dhaka geo/routing,
                 types, time
 config/         app config + pricing

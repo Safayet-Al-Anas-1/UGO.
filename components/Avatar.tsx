@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, Image, Pressable, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet } from "react-native";
+import { Image } from "expo-image";
 import { colors } from "@/constants/theme";
 import { initials, type Profile } from "@/lib/types";
 
@@ -43,7 +44,14 @@ export function Avatar({
       ]}
     >
       {src ? (
-        <Image source={{ uri: src }} style={{ width: inner, height: inner, borderRadius: inner / 2 }} />
+        <Image
+          source={{ uri: src }}
+          style={{ width: inner, height: inner, borderRadius: inner / 2 }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={120}
+          recyclingKey={src}
+        />
       ) : (
         <Text style={{ color: `hsl(${hue}, 55%, 32%)`, fontWeight: "800", fontSize: inner * 0.4 }}>
           {initials(profile)}

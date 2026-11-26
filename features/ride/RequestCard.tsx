@@ -22,6 +22,7 @@ export function RequestCard({ request }: { request: RideRequest }) {
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const profiles = useDataStore((s) => s.profiles);
   const requester = profileById(profiles, request.requester_id);
+  const updateRequest = useDataStore((s) => s.updateRequest);
   const [busy, setBusy] = useState(false);
   const isOwn = request.requester_id === actorId;
   const isOpen = request.status === "open";
@@ -31,20 +32,28 @@ export function RequestCard({ request }: { request: RideRequest }) {
     if (!actorId || busy) return;
     if (isOwn) { toast(t("ride.cantAcceptOwn"), "info"); return; }
     setBusy(true);
+    // Optimistic: the card flips to "Taken" immediately, then the call is made.
+    updateRequest({ ...request, status: "taken", acceptor_id: actorId, taken_at: new Date().toISOString() });
     try {
       const res = await backend.acceptRequest(actorId, request.id);
       if (res.ok) {
         toast(t("ride.accepted"), "success");
         router.push(`/request/${request.id}`);
-      } else if (res.reason === "taken") {
+      } else {
+        updateRequest(request);
+        if (res.reason === "taken") {
         toast(t("ride.alreadyTaken"), "danger");
-      } else if (res.reason === "expired") {
-        toast(t("ride.expired"), "info");
-      } else if (res.reason === "suspended") {
-        toast(t("ride.accountSuspended"), "danger");
-      } else if (res.reason === "own") {
-        toast(t("ride.cantAcceptOwn"), "info");
+        } else if (res.reason === "expired") {
+          toast(t("ride.expired"), "info");
+        } else if (res.reason === "suspended") {
+          toast(t("ride.accountSuspended"), "danger");
+        } else if (res.reason === "own") {
+          toast(t("ride.cantAcceptOwn"), "info");
+        }
       }
+    } catch {
+      updateRequest(request);
+      toast(t("common.error"), "danger");
     } finally {
       setBusy(false);
     }
@@ -53,16 +62,23 @@ export function RequestCard({ request }: { request: RideRequest }) {
   return (
     <Card style={[styles.card, taken && styles.cardTaken]}>
       <View style={styles.head}>
-        <Avatar profile={requester} size={44} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{displayName(requester)}</Text>
-          <View style={styles.subRow}>
-            <Ionicons name="star" size={13} color={colors.accent} />
-            <Text style={styles.rating}>{(requester?.rating ?? 0).toFixed(1)}</Text>
-            <Text style={styles.dot}>·</Text>
-            <Text style={styles.time}>{timeAgo(request.created_at, t)}</Text>
+        <Pressable
+          style={styles.headUser}
+          onPress={() => router.push({ pathname: "/user/[id]", params: { id: request.requester_id } })}
+          accessibilityRole="button"
+          accessibilityLabel={displayName(requester)}
+        >
+          <Avatar profile={requester} size={44} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name}>{displayName(requester)}</Text>
+            <View style={styles.subRow}>
+              <Ionicons name="star" size={13} color={colors.accent} />
+              <Text style={styles.rating}>{(requester?.rating ?? 0).toFixed(1)}</Text>
+              <Text style={styles.dot}>·</Text>
+              <Text style={styles.time}>{timeAgo(request.created_at, t)}</Text>
+            </View>
           </View>
-        </View>
+        </Pressable>
         <View style={[styles.service, { backgroundColor: request.service === "parcel" ? colors.accentSoft : colors.primarySoft }]}>
           <Ionicons name={SERVICE_ICON[request.service]} size={16} color={request.service === "parcel" ? colors.accentDark : colors.primary} />
           <Text style={[styles.serviceText, { color: request.service === "parcel" ? colors.accentDark : colors.primary }]}>{t(`ride.${request.service}`)}</Text>
@@ -118,6 +134,7 @@ const styles = StyleSheet.create({
   card: { gap: spacing.md, padding: spacing.lg },
   cardTaken: { opacity: 0.62 },
   head: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  headUser: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
   name: { fontSize: 16, fontWeight: "800", color: colors.text },
   subRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
   rating: { fontSize: 12, fontWeight: "700", color: colors.text },

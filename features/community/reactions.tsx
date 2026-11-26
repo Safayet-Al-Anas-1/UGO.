@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, Pressable, Image, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet } from "react-native";
+import { Image } from "expo-image";
 import { colors, radius, shadow, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import type { ReactionType } from "@/lib/types";

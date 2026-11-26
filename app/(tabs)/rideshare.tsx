@@ -14,7 +14,6 @@ import { DHAKA_CENTER } from "@/lib/dhaka";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, openRequests, profileById } from "@/stores/dataStore";
-import { toast } from "@/stores/toastStore";
 
 const ACTIVE = ["open", "taken", "on_the_way", "picked_up"];
 
@@ -33,7 +32,6 @@ export default function RideShare() {
 
   const open = openRequests(requests);
   const active = requests.find((r) => ACTIVE.includes(r.status) && (r.requester_id === actorId || r.acceptor_id === actorId));
-  const me = profileById(profiles, actorId);
 
   const members = useMemo<MemberMarker[]>(() => {
     return profiles
@@ -57,12 +55,6 @@ export default function RideShare() {
       </View>
 
       <View style={{ flex: 1 }}>
-        {me?.suspended ? (
-          <View style={styles.blockedBanner}>
-            <Ionicons name="ban" size={16} color={colors.danger} />
-            <Text style={styles.blockedText}>{t("ride.accountSuspended")}</Text>
-          </View>
-        ) : null}
         <DhakaMap
           height={mapHeight}
           rounded={false}
@@ -80,7 +72,14 @@ export default function RideShare() {
 
         {active ? (
           <Pressable style={styles.activeBanner} onPress={() => router.push(`/request/${active.id}`)} accessibilityRole="button">
-            <Avatar profile={profileById(profiles, active.requester_id === actorId ? active.acceptor_id : active.requester_id)} size={36} />
+            <Avatar
+              profile={profileById(profiles, active.requester_id === actorId ? active.acceptor_id : active.requester_id)}
+              size={36}
+              onPress={() => {
+                const otherId = active.requester_id === actorId ? active.acceptor_id : active.requester_id;
+                if (otherId) router.push({ pathname: "/user/[id]", params: { id: otherId } });
+              }}
+            />
             <View style={{ flex: 1 }}>
               <Text style={styles.activeTitle}>{t(`status.${active.status}`)}</Text>
               <Text style={styles.activeSub} numberOfLines={1}>{active.pickup_label} → {active.destination_label}</Text>
@@ -90,16 +89,13 @@ export default function RideShare() {
         ) : null}
 
         <Pressable
-          style={[styles.fab, { bottom: panelOpen ? 280 : 72 }, me?.suspended && { backgroundColor: colors.borderStrong }]}
-          onPress={() => {
-            if (me?.suspended) { toast(t("ride.accountSuspended"), "danger"); return; }
-            setBookService("car"); setBooking(true);
-          }}
+          style={[styles.fab, { bottom: panelOpen ? 280 : 72 }]}
+          onPress={() => { setBookService("car"); setBooking(true); }}
           accessibilityRole="button"
           accessibilityLabel={t("ride.requestRide")}
         >
-          <Ionicons name="add" size={24} color={me?.suspended ? colors.textMuted : colors.navy} />
-          <Text style={[styles.fabText, me?.suspended && { color: colors.textMuted }]}>{t("ride.requestRide")}</Text>
+          <Ionicons name="add" size={24} color={colors.navy} />
+          <Text style={styles.fabText}>{t("ride.requestRide")}</Text>
         </Pressable>
 
         <View style={[styles.panel, !panelOpen && styles.panelCollapsed]}>

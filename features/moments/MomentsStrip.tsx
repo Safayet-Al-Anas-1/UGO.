@@ -8,6 +8,7 @@ import { useT } from "@/i18n";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById, blockedUserIds } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
+import { isVideoSource } from "@/lib/mediaUpload";
 import type { Moment, Profile } from "@/lib/types";
 
 export function MomentsStrip() {
@@ -34,7 +35,8 @@ export function MomentsStrip() {
       .map(([id, list]) => {
         const unseen = list.some((m) => !seen.includes(m.id));
         const latest = Math.max(...list.map((m) => new Date(m.created_at).getTime()));
-        return { id, unseen, latest, profile: profileById(profiles, id) };
+        const hasVideo = list.some((m) => isVideoSource(m.media_path, m.media));
+        return { id, unseen, latest, hasVideo, profile: profileById(profiles, id) };
       })
       .sort((a, b) => Number(b.unseen) - Number(a.unseen) || b.latest - a.latest);
     return entries;
@@ -54,6 +56,11 @@ export function MomentsStrip() {
         >
           <View>
             <Avatar profile={me} size={64} ring={myMoments.length ? "seen" : "none"} />
+            {myMoments.some((m) => isVideoSource(m.media_path, m.media)) ? (
+              <View style={styles.videoBadge} pointerEvents="none">
+                <Ionicons name="play" size={10} color={colors.white} />
+              </View>
+            ) : null}
             <Pressable style={styles.addBtn} onPress={() => router.push("/create-moment")} accessibilityLabel={t("moments.create")}>
               <Ionicons name="add" size={18} color={colors.white} />
             </Pressable>
@@ -69,7 +76,14 @@ export function MomentsStrip() {
             accessibilityLabel={`${g.profile?.first_name ?? "Member"} moment`}
             onPress={() => openViewer(g.id)}
           >
-            <Avatar profile={g.profile as Profile} size={64} ring={g.unseen ? "unseen" : "seen"} />
+            <View>
+              <Avatar profile={g.profile as Profile} size={64} ring={g.unseen ? "unseen" : "seen"} />
+              {g.hasVideo ? (
+                <View style={styles.videoBadge} pointerEvents="none">
+                  <Ionicons name="play" size={10} color={colors.white} />
+                </View>
+              ) : null}
+            </View>
             <Text style={[styles.name, g.unseen && styles.nameUnseen]} numberOfLines={1}>
               {g.profile?.first_name ?? "Member"}
             </Text>
@@ -91,6 +105,7 @@ const styles = StyleSheet.create({
   row: { paddingHorizontal: spacing.lg, gap: spacing.md, alignItems: "flex-start" },
   item: { width: 72, alignItems: "center", gap: 6 },
   addBtn: { position: "absolute", right: -2, bottom: -2, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.white },
+  videoBadge: { position: "absolute", left: -2, bottom: 18, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: colors.white },
   name: { fontSize: 12, color: colors.textMuted, fontWeight: "600", textAlign: "center" },
   nameUnseen: { color: colors.text, fontWeight: "800" },
   hint: { justifyContent: "center", paddingHorizontal: spacing.sm, maxWidth: 200 },

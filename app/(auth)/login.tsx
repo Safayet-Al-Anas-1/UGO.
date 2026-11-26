@@ -12,9 +12,13 @@ import { isDemoMode, supabase } from "@/lib/supabase";
 import { DEMO_MEMBERS, DEMO_ADMIN } from "@/lib/demoBackend";
 import { DEMO_OTP } from "@/lib/demoClient";
 import { backend } from "@/lib/backend";
+import { authErrorDetail } from "@/lib/authErrors";
 import { EMAIL_RE, isUlabEmail, normalizeEmail } from "@/lib/email";
 import { useT } from "@/i18n";
 import { colors, gradients, radius, spacing, typography } from "@/constants/theme";
+
+/** Fixed-code and one-tap demo sign-in must never exist in a release build. */
+const DEMO_BYPASS_ENABLED = __DEV__ && isDemoMode;
 
 export default function Login() {
   const router = useRouter();
@@ -31,15 +35,25 @@ export default function Login() {
     setError("");
     setLoading(true);
     try {
-      const { error: authError } = await supabase.auth.signInWithOtp({ email: clean });
-      if (authError) return setError(authError.message);
+      const { error: authError } = await supabase.auth.signInWithOtp({
+        email: clean,
+        options: { shouldCreateUser: true },
+      });
+      if (authError) {
+        // Never hide the server's reason: the label is friendly, the detail is real.
+        setError(authErrorDetail(authError) || t("auth.sendFailed"));
+        return;
+      }
       router.push({ pathname: "/(auth)/otp", params: { email: clean } });
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t("auth.sendFailed"));
     } finally {
       setLoading(false);
     }
   }
 
   async function quickLogin(memberEmail: string) {
+    if (!DEMO_BYPASS_ENABLED) return;
     setQuickBusy(memberEmail);
     try {
       await backend.ensureSeeded();
@@ -63,20 +77,26 @@ export default function Login() {
 
         <View style={styles.form}>
           <Text style={styles.formTitle}>{t("auth.login")}</Text>
-          <Input
-            value={email}
-            onChangeText={(v) => { setEmail(v); if (error) setError(""); }}
-            placeholder={t("auth.email")}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-          />
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Text style={styles.hint}>{isDemoMode ? t("auth.demoHint") : t("auth.useUlab")}</Text>
+          <Text style={styles.subtitle}>{t("auth.loginSubtitle")}</Text>
+          <View style={styles.field}>
+            <Text style={styles.label}>{t("auth.emailLabel")}</Text>
+            <Input
+              value={email}
+              onChangeText={(v) => { setEmail(v); if (error) setError(""); }}
+              placeholder={t("auth.emailPlaceholder")}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
+              onSubmitEditing={() => void sendOtp()}
+            />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+          </View>
+          <Text style={styles.hint}>{DEMO_BYPASS_ENABLED ? t("auth.demoHint") : t("auth.useUlab")}</Text>
           <Button title={t("auth.sendOtp")} onPress={() => void sendOtp()} loading={loading} />
         </View>
 
-        {isDemoMode ? (
+        {DEMO_BYPASS_ENABLED ? (
           <View style={styles.demo}>
             <View style={styles.demoHead}>
               <Ionicons name="flask-outline" size={16} color={colors.primary} />
@@ -112,7 +132,7 @@ export default function Login() {
               </View>
               <Text style={styles.adminChevron}>{quickBusy === DEMO_ADMIN.email ? "…" : "→"}</Text>
             </Pressable>
-            <Text style={styles.demoHint}>Tip: log in as different members to test ride accept, notifications and chat.</Text>
+            <Text style={styles.demoHint}>Dev only: log in as different members to test ride accept, notifications and chat.</Text>
           </View>
         ) : null}
       </ScrollView>
@@ -127,7 +147,10 @@ const styles = StyleSheet.create({
   motto: { color: colors.accent, fontSize: 13, fontWeight: "800", letterSpacing: 1.5, marginTop: spacing.xs },
   form: { gap: spacing.md },
   formTitle: { ...typography.h2, textAlign: "center" },
-  error: { fontSize: 13, fontWeight: "700", color: colors.danger, textAlign: "center" },
+  subtitle: { fontSize: 14, color: colors.textMuted, textAlign: "center", marginTop: -spacing.xs },
+  field: { gap: spacing.xs },
+  label: { fontSize: 13, fontWeight: "800", color: colors.text },
+  error: { fontSize: 13, fontWeight: "700", color: colors.danger, textAlign: "left" },
   hint: { ...typography.caption, textAlign: "center" },
   demo: { gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
   demoHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm, justifyContent: "center" },

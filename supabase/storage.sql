@@ -1,22 +1,56 @@
--- Run once in the Supabase SQL editor after 0001_init.sql.
--- Creates the three buckets the app uploads into, plus owner-only policies.
--- Upload paths look like: <auth user uuid>/<filename>.jpg
+-- Run once in the Supabase SQL editor after the migrations.
+-- Buckets and their policies. Upload paths look like: <auth user uuid>/<file>.<ext>
+--
+-- Privacy:
+--   avatars, posts, moments → public read (feed/profile media)
+--   id-cards                → PRIVATE. Only the owner and admins can read.
+--                             Never shown on profiles or in feeds, and the app
+--                             deletes the objects after approval / 30 days.
+-- The `selfies` bucket from the removed face step is dropped.
 
 insert into storage.buckets (id, name, public)
 values
   ('avatars', 'avatars', true),
+  ('posts', 'posts', true),
+  ('moments', 'moments', true),
   ('id-cards', 'id-cards', false),
-  ('selfies', 'selfies', false)
+  ('chat', 'chat', true)
 on conflict (id) do update set public = excluded.public;
+
+-- Face verification is gone; remove its bucket if an earlier install created it.
+delete from storage.objects where bucket_id = 'selfies';
+delete from storage.buckets where id = 'selfies';
 
 create policy "avatars public read"
   on storage.objects for select
-  using (bucket_id = 'avatars');
+  using (bucket_id in ('avatars', 'posts', 'moments', 'chat'));
 
 create policy "avatars insert own"
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "posts insert own"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'posts'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "moments insert own"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'moments'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- Chat videos and their thumbnails live under <auth uid>/<conversation id>/.
+create policy "chat insert own"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'chat'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
@@ -27,7 +61,7 @@ create policy "id-cards insert own"
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
-create policy "id-cards select own"
+create policy "id-cards select own or admin"
   on storage.objects for select to authenticated
   using (
     bucket_id = 'id-cards'
@@ -37,19 +71,9 @@ create policy "id-cards select own"
     )
   );
 
-create policy "selfies insert own"
-  on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'selfies'
-    and (storage.foldername(name))[1] = auth.uid()::text
-  );
-
-create policy "selfies select own"
-  on storage.objects for select to authenticated
+create policy "id-cards delete own"
+  on storage.objects for delete to authenticated
   using (
-    bucket_id = 'selfies'
-    and (
-      (storage.foldername(name))[1] = auth.uid()::text
-      or public.is_admin()
-    )
+    bucket_id = 'id-cards'
+    and (storage.foldername(name))[1] = auth.uid()::text
   );

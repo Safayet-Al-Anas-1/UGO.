@@ -4,8 +4,10 @@ import { useRouter } from "expo-router";
 import { Button } from "@/components/Button";
 import { isDemoMode, supabase } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
+import { uploadMedia } from "@/lib/mediaUpload";
 import { useOnboardingStore } from "@/stores/onboardingStore";
 import { useAuthStore } from "@/stores/authStore";
+import { backend } from "@/lib/backend";
 import { useT } from "@/i18n";
 import { spacing, typography, colors } from "@/constants/theme";
 import type { Profile } from "@/lib/types";
@@ -17,34 +19,47 @@ export function StepDone() {
   const t = useT();
   const [loading, setLoading] = useState(false);
 
-  async function upload(uri: string, bucket: string, prefix: string): Promise<string> {
+  async function uploadAvatar(uri: string): Promise<string> {
+    if (isDemoMode) return uri;
     const response = await fetch(uri);
     const blob = await response.blob();
-    const path = `${session!.user.id}/${prefix}-${Date.now()}.jpg`;
-    const { error } = await supabase.storage.from(bucket).upload(path, blob, { contentType: "image/jpeg", upsert: true });
+    const path = `${session!.user.id}/avatar-${Date.now()}.jpg`;
+    const { error } = await supabase.storage.from("avatars").upload(path, blob, { contentType: "image/jpeg", upsert: true });
     if (error) throw error;
-    return path;
+    return supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+  }
+
+  /**
+   * ID card images go to the PRIVATE `id-cards` bucket. The stored value is the
+   * bucket path (not a public URL) so nothing can be fetched without a signed
+   * link from the owner or an admin.
+   */
+  async function uploadIdImage(uri: string, side: "front" | "back"): Promise<string> {
+    return uploadMedia({
+      bucket: "id-cards",
+      folder: session!.user.id,
+      kind: "image",
+      uri,
+      isPublic: false,
+    });
   }
 
   async function finish() {
-    if (!session) return Alert.alert(t("common.error"), "Sign in again before creating your profile.");
-    if (!draft.idCardUri) return Alert.alert(t("common.error"), "An ID card photo is required.");
+    if (!session) return Alert.alert(t("common.error"), t("onboarding.signInAgain"));
+    if (!draft.emailVerified) return Alert.alert(t("common.error"), t("verify.verifyBeforeCreate"));
+    if (!draft.idFrontUri || !draft.idBackUri) return Alert.alert(t("common.error"), t("onboarding.idRequired"));
     if (!isValidPhone(draft.phone)) return Alert.alert(t("common.error"), t("onboarding.phoneInvalid"));
     if (draft.address.trim().length < 4) return Alert.alert(t("common.error"), t("onboarding.addressRequired"));
 
     setLoading(true);
     try {
       const userId = session.user.id;
-      const { data: existingData } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
-      const existing = existingData as Profile | null;
 
-      let avatar_path: string | null = existing?.avatar_path ?? null;
-      if (draft.avatarUri) avatar_path = await upload(draft.avatarUri, "avatars", "avatar");
-      const id_card_path = await upload(draft.idCardUri, "id-cards", "idcard");
-      const selfie_paths: string[] = [];
-      for (let i = 0; i < draft.selfieUris.length; i++) {
-        selfie_paths.push(await upload(draft.selfieUris[i], "selfies", `selfie-${i}`));
-      }
+      let avatar_path: string | null = null;
+      if (draft.avatarUri) avatar_path = await uploadAvatar(draft.avatarUri);
+
+      const id_card_front_path = await uploadIdImage(draft.idFrontUri, "front");
+      const id_card_back_path = await uploadIdImage(draft.idBackUri, "back");
 
       const profile: Profile = {
         id: userId,
@@ -52,29 +67,24 @@ export function StepDone() {
         middle_name: draft.middleName.trim() || null,
         last_name: draft.lastName.trim(),
         university_id: draft.universityId.trim(),
-        email: draft.email.trim() || session.user.email || existing?.email || "",
+        email: draft.email.trim() || session.user.email || "",
         phone: normalizePhone(draft.phone),
         address: draft.address.trim(),
         avatar_path,
-        rating: existing?.rating ?? 0,
-        is_provider: existing?.is_provider ?? false,
-        created_at: existing?.created_at ?? new Date().toISOString(),
+        rating: 0,
+        is_provider: false,
+        created_at: new Date().toISOString(),
       };
 
-      const { error: profErr } = await supabase.from("profiles").upsert(profile);
-      if (profErr) throw profErr;
-
-      const { data: verData } = await supabase.from("verifications").select("*").eq("user_id", userId).maybeSingle();
-      const existingVerification = verData as { status: string } | null;
-      if (!existingVerification || existingVerification.status === "rejected") {
-        const { error: verErr } = await supabase.from("verifications").insert({
-          user_id: userId,
-          id_card_path,
-          selfie_paths,
-          status: "pending",
-        });
-        if (verErr) throw verErr;
+      if (!isDemoMode) {
+        const { error: profErr } = await supabase.from("profiles").upsert(profile);
+        if (profErr) throw profErr;
       }
+
+      if (draft.password.length >= 8) await backend.setPassword(userId, draft.password);
+
+      // The verification row carries both card sides and starts as `pending`.
+      await backend.submitVerification(userId, { id_card_front_path, id_card_back_path });
 
       setProfile(profile);
       Alert.alert(t("onboarding.pending"), t("onboarding.pendingMsg"), [
@@ -93,7 +103,10 @@ export function StepDone() {
       <Text style={typography.h2}>{t("onboarding.almostDone")}</Text>
       <Text style={typography.body}>{t("onboarding.reviewProfile")}</Text>
       {isDemoMode ? <Text style={typography.caption}>{t("onboarding.demoProfile")}</Text> : null}
-      <Text style={[typography.caption, styles.status]}>{t("onboarding.statusLabel")}: <Text style={{ color: colors.secondary }}>{draft.verificationStatus}</Text></Text>
+      <Text style={[typography.caption, styles.status]}>
+        {t("onboarding.statusLabel")}: <Text style={{ color: colors.secondary }}>{t("onboarding.statusPending")}</Text>
+      </Text>
+      <Text style={typography.caption}>{t("onboarding.idPrivacy")}</Text>
       <View style={{ flex: 1 }} />
       <Button title={t("onboarding.finish")} onPress={finish} loading={loading} />
       <Button title={t("onboarding.back")} onPress={draft.back} variant="ghost" />

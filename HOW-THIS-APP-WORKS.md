@@ -56,6 +56,25 @@ Think of the app as a **restaurant**.
 5. **The building's maintenance rules** = the root files: `package.json`,
    `app.json`, `tsconfig.json`, `.gitignore`, and so on.
 
+### What "language" each file is written in
+
+You do not need to learn these to read the rest of the guide, but knowing the
+name helps when you search for help online.
+
+| Extension | Language | Where | What it is for |
+| --- | --- | --- | --- |
+| `.tsx` | TypeScript + JSX | `app/`, `components/`, `features/` | A screen or a visible piece. The `x` means "this file also draws shapes". |
+| `.ts` | TypeScript | `lib/`, `stores/`, `config/`, `constants/` | Logic and data with no drawing. TypeScript is JavaScript with labels that catch mistakes before the app runs. |
+| `.json` | JSON | `app.json`, `package.json`, `i18n/en.json`, `eas.json` | Settings and word lists — plain "name: value" pairs, no instructions. |
+| `.sql` | SQL | `supabase/` | Instructions for the database (create a table, who may read a row). |
+| `.mjs` / `.js` | JavaScript | `scripts/`, `babel.config.js`, `.eslintrc.js` | Small helper scripts and tool settings. |
+| `.md` | Markdown | `README.md`, `LAUNCH.md`, this file | Documentation. Plain text with `#` headings and `|` tables. |
+| `.png` | image | `assets/` | The icon, splash screen and logo. |
+
+**The one rule that explains most of the code:** files ending in `.tsx` draw
+things and files ending in `.ts` decide things. If a screen needs a rule, it
+imports it from a `.ts` file rather than writing it again.
+
 Almost every folder in this project belongs to exactly one of those five jobs.
 That is the trick to understanding any file: **ask which job it does.**
 
@@ -506,9 +525,22 @@ the free space so the controls never overlap on short windows.
 *Why:* A chat is not only text.
 *How:* Three bubble types:
 - **VoiceBubble** — a play/pause button, a moving waveform, and elapsed time.
-- **VideoBubble** — an inline video player.
+- **VideoBubble** — the small inline preview shown before you send a video (kept
+  for that one job; received videos use `ChatVideoBubble` below).
 - **FileBubble** — a document name and icon (the file itself is opened by the
   system).
+
+**`components/chat/ChatVideoBubble.tsx`** — A video message in the chat list.
+*Why:* Downloading every video in a conversation would make the chat slow and eat
+the reader's data.
+*How:* It draws **only the thumbnail** (cached with `expo-image`) plus a play
+button. No video player exists until the person taps it; only then does it create
+one `expo-video` player, show a spinner while it buffers, and stream the file with
+sound on. The speaker button follows the app-wide mute choice, and only one video
+plays at a time — opening another, leaving the screen, or scrolling away stops the
+previous one. While the sender's own copy is still uploading it shows a ring with
+the percentage instead of the play button, and if the upload failed it says
+"Failed. Tap to retry."
 
 ---
 
@@ -761,6 +793,15 @@ open Home's booking form prefilled.
 *How:* Stores the chosen point, its label, and a timestamp used once to trigger
 the hand-off, then clears itself so it does not fire again.
 
+**`stores/chatUploadStore.ts`** — The queue of videos leaving your phone.
+*Why:* A 20 MB video takes a while to upload, and the sender must not have to sit
+and watch it. The upload has to survive moving between screens.
+*How:* When you send a video it adds a task (`starting → uploading → sent`, or
+`failed` with a retry) and returns immediately, so the message bubble appears at
+once with a progress ring. The task then shrinks the video, makes the thumbnail,
+uploads both, and finally writes the message row into the chat. Because the task
+lives in this shared store (not in a screen), leaving the chat does not stop it.
+
 ---
 
 ### 4.6 `lib/` — the rules and helpers
@@ -782,6 +823,24 @@ the key is long enough, it creates a **real** connection and stores the session 
 the device's storage. Otherwise it creates a **fake** connection (see
 `demoClient.ts`) that looks identical to the rest of the app. This is why the app
 runs with zero setup.
+
+**`lib/chatVideo.ts`** — The chat video pipeline.
+*Why:* Chat videos used to be slow to send and slow to start. This file holds every
+step that makes them small and quick.
+*How:*
+- The limits: **60 seconds** and **25 MB** per video.
+- `pickChatVideo()` opens the gallery already limited to 60 s at medium quality,
+then double-checks the length and size (Android camera apps ignore the limit).
+- `prepareChatVideo()` asks `react-native-compressor` to shrink the clip to 720p /
+  ~1.5 Mbps, **keeping the sound**. That library only exists in a development or
+  production build; in Expo Go the step is skipped and the app says so.
+- `makeChatVideoThumbnail()` grabs one frame with `expo-video-thumbnails` and
+  re-saves it as a ~20 KB JPEG.
+- `uploadChatVideoFile()` / `uploadChatThumbnail()` send both files to the `chat`
+bucket in Supabase storage: a **signed upload URL** with the real content type,
+and a **resumable (TUS) upload** for anything over 6 MB so a dropped signal
+continues instead of restarting.
+- `perfLog()` prints upload and first-frame timings in the developer console.
 
 **`lib/demoClient.ts`** — The imitation Supabase.
 *Why:* Demo mode needs login, a database and change notifications, but no server.
@@ -1426,9 +1485,28 @@ duplicates.
 
 ---
 
+## Part 10 — Putting it in front of people (launch)
+
+The full runbook is in **`LAUNCH.md`**. In one paragraph: run it in the browser
+with `npm run web`; make the uploadable website with `npm run export:web` (the
+folder `dist/`); make the Play Store file with `eas build --profile production
+--platform android`, which needs a free Expo account, a Google Play Console
+account ($25 once) and a Supabase project for the real environment. Before every
+build run `npm run release:check`, a script that reads the config and lists
+anything the stores would reject — missing icon, missing version code, an empty
+`.env`, or the app still being on the demo backend.
+
+The one thing that is **not** ours to switch on: the real multi-user server. Part
+5 of `LAUNCH.md` explains that every ride, chat and post is currently stored on
+the phone (`lib/demoBackend.ts`), what that means for a store listing, and the six
+steps to connect `lib/backend.ts` to Supabase.
+
+---
+
 ### Where to look next
 
 - **"How do I run it?"** → `README.md`
 - **"Why does it behave this way?"** → `ASSUMPTIONS.md`
 - **"Is it safe to release?"** → `SECURITY-CHECKLIST.md`
+- **"How do I publish it?"** → `LAUNCH.md`
 - **"What does this file do?"** → this document

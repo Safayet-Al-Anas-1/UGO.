@@ -7,20 +7,17 @@
     "orientation": "portrait",
     "icon": "./assets/ugo-icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/ugo-splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B1220"
-    },
     "assetBundlePatterns": [
       "assets/**/*"
     ],
     "ios": {
       "bundleIdentifier": "bd.edu.ulab.ugo",
+      "buildNumber": "1",
       "supportsTablet": false
     },
     "android": {
       "package": "bd.edu.ulab.ugo",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/ugo-adaptive-icon.png",
         "backgroundColor": "#0B1220"
@@ -28,7 +25,12 @@
     },
     "web": {
       "bundler": "metro",
-      "favicon": "./assets/ugo-favicon.png"
+      "favicon": "./assets/ugo-favicon.png",
+      "name": "Ugo!",
+      "shortName": "Ugo!",
+      "description": "Campus rides, parcels, chat and community for ULAB students.",
+      "themeColor": "#1E56C8",
+      "backgroundColor": "#0B1220"
     },
     "plugins": [
       "expo-router",
@@ -44,13 +46,14 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Ugo! needs the camera for face verification."
+          "cameraPermission": "Ugo! uses the camera for video calls and to photograph your student ID card."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Ugo! needs photos for your ID and profile."
+          "photosPermission": "Ugo! needs photos for your student ID and profile.",
+          "cameraPermission": "Ugo! uses the camera to photograph your student ID card."
         }
       ],
       "expo-localization",
@@ -69,7 +72,11 @@
         {
           "locationWhenInUsePermission": "Ugo! uses your location to show nearby rides and to set your pickup point."
         }
-      ]
+      ],
+      "expo-status-bar",
+      "expo-image",
+      "expo-font",
+      "expo-asset"
     ],
     "experiments": {
       "tsconfigPaths": true

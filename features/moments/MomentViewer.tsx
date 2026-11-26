@@ -1,43 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  View, Text, Modal, Pressable, TextInput, Image, StyleSheet, PanResponder,
+  View, Text, Modal, Pressable, TextInput, StyleSheet, PanResponder,
   useWindowDimensions, ScrollView, ActivityIndicator,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Avatar } from "@/components/Avatar";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { MomentVideo } from "@/components/MomentVideo";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
-import { displayName, type Moment, type Profile } from "@/lib/types";
+import { isVideoSource } from "@/lib/mediaUpload";
+import { displayName, type Moment, type MomentVisibility, type Profile } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { APP_CONFIG } from "@/config/app.config";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { useMomentViewerStore } from "@/stores/momentViewerStore";
+import { useVideoStore } from "@/stores/videoStore";
 import { useInterestStore } from "@/stores/interestStore";
 import { toast } from "@/stores/toastStore";
 
 const REACTIONS = ["❤️", "😂", "👍", "🔥", "😮"];
 const TEXT_COLORS = ["#FFFFFF", "#0B1220", "#F5B921", "#FF5A5F", "#3BA5DB", "#34D399"];
-
-function VideoMoment({ uri, paused, onEnded }: { uri: string; paused: boolean; onEnded: () => void }) {
-  const player = useVideoPlayer(uri, (p) => {
-    p.loop = false;
-    p.play();
-  });
-  useEffect(() => {
-    if (paused) player.pause();
-    else player.play();
-  }, [paused, player]);
-  useEffect(() => {
-    const sub = player.addListener("playToEnd", onEnded);
-    return () => sub.remove();
-  }, [player, onEnded]);
-  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />;
-}
 
 const MAX_PHOTO_SCALE = 4;
 
@@ -132,10 +120,10 @@ function MomentPhoto({
       {...pan.panHandlers}
     >
       {/* True-size photo, with a blurred copy filling the rest of the screen. */}
-      <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={32} />
+      <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={32} cachePolicy="memory-disk" />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(4,8,18,0.55)" }]} />
       <View style={[StyleSheet.absoluteFill, { transform: [{ translateX: offset.x }, { translateY: offset.y }, { scale }] }]} pointerEvents="none">
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" />
       </View>
     </View>
   );
@@ -143,6 +131,10 @@ function MomentPhoto({
 
 export function MomentViewerHost() {
   const open = useMomentViewerStore((s) => s.open);
+  // A feed video underneath must stop before the story starts playing.
+  useEffect(() => {
+    if (open) useVideoStore.getState().setActive(null);
+  }, [open]);
   return (
     <Modal
       visible={open}
@@ -159,6 +151,7 @@ export function MomentViewerHost() {
 
 function Viewer() {
   const t = useT();
+  const router = useRouter();
   const { width, height } = useWindowDimensions();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
   const close = useMomentViewerStore((s) => s.close);
@@ -201,9 +194,10 @@ function Viewer() {
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reply, setReply] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
   const [floatReact, setFloatReact] = useState<string | null>(null);
   const [showViewers, setShowViewers] = useState(false);
-  const [viewers, setViewers] = useState<{ profile: Profile | null; at: string }[]>([]);
+  const [viewers, setViewers] = useState<{ profile: Profile | null; at: string; reaction?: string | null }[]>([]);
   const [sending, setSending] = useState(false);
   const [photoAdjusted, setPhotoAdjusted] = useState(false);
   const [photoReset, setPhotoReset] = useState(0);
@@ -212,6 +206,7 @@ function Viewer() {
   const [editText, setEditText] = useState("");
   const [editCaption, setEditCaption] = useState("");
   const [editColor, setEditColor] = useState(TEXT_COLORS[0]);
+  const [editVisibility, setEditVisibility] = useState<MomentVisibility>("public");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -316,16 +311,21 @@ function Viewer() {
   async function openViewers() {
     if (!current) return;
     const list = await backend.listMomentViews(current.id);
-    setViewers(list.map((v) => ({ profile: profileById(profiles, v.viewer_id), at: v.viewed_at })));
+    setViewers(list.map((v) => ({ profile: profileById(profiles, v.viewer_id), at: v.viewed_at, reaction: v.reaction })));
     setShowViewers(true);
   }
 
   async function sendReply(text: string) {
-    if (!text.trim() || !userId || !actorId || sending) return;
+    if (!text.trim() || !userId || !actorId || sending || !current) return;
     setSending(true);
     try {
       const conv = await backend.startConversation(actorId, userId);
-      await backend.sendMessage(actorId, conv, text.trim(), null);
+      await backend.sendMessage(actorId, conv, text.trim(), null, undefined, {
+        type: "moment",
+        id: current.id,
+        excerpt: current.caption ?? current.text ?? null,
+        thumb: current.media_path ?? null,
+      });
       setReply("");
       setFloatReact("✉️");
       setTimeout(() => setFloatReact(null), 900);
@@ -336,12 +336,21 @@ function Viewer() {
     }
   }
 
+  async function react(emoji: string) {
+    if (!actorId || !current) return;
+    const ok = await backend.setMomentReaction(actorId, current.id, emoji);
+    if (!ok) return;
+    setFloatReact(emoji);
+    setTimeout(() => setFloatReact(null), 900);
+  }
+
   function openEdit() {
     if (!current) return;
     setMenuOpen(false);
     setEditText(current.text ?? "");
     setEditCaption(current.caption ?? "");
     setEditColor(current.text_color ?? TEXT_COLORS[0]);
+    setEditVisibility(current.visibility ?? "public");
     setEditing(true);
   }
 
@@ -354,6 +363,7 @@ function Viewer() {
         text: current.media === "text" ? editText.trim() : current.text,
         caption: editCaption.trim() || null,
         text_color: editColor,
+        visibility: editVisibility,
       });
       if (ok) toast(t("moments.momentUpdated"), "success");
       setEditing(false);
@@ -386,6 +396,9 @@ function Viewer() {
 
   const bg = current.bg_color ?? "#1E56C8";
   const textColor = current.text_color ?? colors.white;
+  // A video file is always played with expo-video, even if an older record was
+  // saved with media = "photo". Photos never take this branch.
+  const currentIsVideo = !!current.media_path && isVideoSource(current.media_path, current.media);
 
   return (
     <View style={styles.root} {...pan.panHandlers}>
@@ -398,10 +411,14 @@ function Viewer() {
           onGestureStart={() => setPaused(true)}
           onGestureEnd={() => setPaused(false)}
         />
-      ) : current.media === "video" && current.media_path ? (
+      ) : currentIsVideo && current.media_path ? (
         <View style={StyleSheet.absoluteFill}>
           <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.navy }]} />
-          <VideoMoment uri={current.media_path} paused={paused} onEnded={next} />
+          <MomentVideo
+            uri={current.media_path}
+            paused={paused || isTyping}
+            soundStyle={{ right: 12, bottom: isOwner ? 96 : 132 }}
+          />
         </View>
       ) : (
         <LinearGradient colors={[bg, shade(bg)]} style={[StyleSheet.absoluteFill, styles.textLayer]}>
@@ -422,11 +439,22 @@ function Viewer() {
 
       {/* Header */}
       <View style={[styles.header, { top: 28 }]}>
-        <Avatar profile={owner} size={40} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.ownerName}>{displayName(owner)}{isOwner ? " · " + t("moments.yourMoment") : ""}</Text>
-          <Text style={styles.time}>{timeAgo(current.created_at, t)}{current.edited_at ? ` · ${t("common.edited")}` : ""}</Text>
-        </View>
+        <Pressable
+          style={styles.ownerTap}
+          onPress={() => {
+            if (!userId) return;
+            close();
+            router.push({ pathname: "/user/[id]", params: { id: userId } });
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={displayName(owner)}
+        >
+          <Avatar profile={owner} size={40} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.ownerName}>{displayName(owner)}{isOwner ? " · " + t("moments.yourMoment") : ""}</Text>
+            <Text style={styles.time}>{timeAgo(current.created_at, t)}{current.edited_at ? ` · ${t("common.edited")}` : ""}</Text>
+          </View>
+        </Pressable>
         {current.media === "photo" && photoAdjusted ? (
           <Pressable
             onPress={() => { setPhotoAdjusted(false); setPhotoReset((n) => n + 1); }}
@@ -470,6 +498,8 @@ function Viewer() {
               placeholder={t("moments.reply")}
               placeholderTextColor="rgba(255,255,255,0.6)"
               style={styles.replyText}
+              onFocus={() => setIsTyping(true)}
+              onBlur={() => setIsTyping(false)}
               onSubmitEditing={() => void sendReply(reply)}
             />
             <Pressable onPress={() => void sendReply(reply)} accessibilityLabel={t("chat.send")} disabled={sending}>
@@ -478,7 +508,7 @@ function Viewer() {
           </View>
           <View style={styles.reactions}>
             {REACTIONS.map((r) => (
-              <Pressable key={r} onPress={() => { void sendReply(r); setFloatReact(r); setTimeout(() => setFloatReact(null), 900); }} accessibilityLabel={`${t("moments.react")} ${r}`}>
+              <Pressable key={r} onPress={() => void react(r)} accessibilityLabel={`${t("moments.react")} ${r}`}>
                 <Text style={styles.reaction}>{r}</Text>
               </Pressable>
             ))}
@@ -500,6 +530,7 @@ function Viewer() {
                 <View key={i} style={styles.viewerRow}>
                   <Avatar profile={v.profile} size={40} />
                   <Text style={styles.viewerName}>{displayName(v.profile)}</Text>
+                  {v.reaction ? <Text style={styles.viewerReaction}>{v.reaction}</Text> : null}
                   <Text style={styles.viewerTime}>{timeAgo(v.at, t)}</Text>
                 </View>
               ))}
@@ -516,11 +547,11 @@ function Viewer() {
             <Text style={styles.sheetTitle}>{t("moments.menu")}</Text>
             <Pressable style={styles.sheetItem} onPress={openEdit} accessibilityRole="button">
               <Ionicons name="create-outline" size={20} color={colors.text} />
-              <Text style={styles.sheetItemText}>{t("moments.editMoment")}</Text>
+              <Text style={styles.sheetItemText}>{t("common.edit")}</Text>
             </Pressable>
             <Pressable style={styles.sheetItem} onPress={() => { setMenuOpen(false); setConfirmDelete(true); }} accessibilityRole="button">
               <Ionicons name="trash-outline" size={20} color={colors.danger} />
-              <Text style={[styles.sheetItemText, { color: colors.danger }]}>{t("moments.deleteMoment")}</Text>
+              <Text style={[styles.sheetItemText, { color: colors.danger }]}>{t("common.delete")}</Text>
             </Pressable>
             <Pressable style={[styles.sheetItem, styles.sheetCancelItem]} onPress={() => setMenuOpen(false)} accessibilityRole="button">
               <Text style={[styles.sheetItemText, { color: colors.textMuted }]}>{t("common.cancel")}</Text>
@@ -570,6 +601,28 @@ function Viewer() {
                 />
               ))}
             </View>
+            <Text style={styles.editLabel}>{t("moments.visibility")}</Text>
+            <View style={styles.editColors}>
+              {(["public", "followers"] as MomentVisibility[]).map((v) => (
+                <Pressable
+                  key={v}
+                  onPress={() => setEditVisibility(v)}
+                  style={[styles.visChip, editVisibility === v && styles.visChipActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: editVisibility === v }}
+                >
+                  <Ionicons
+                    name={v === "public" ? "earth-outline" : "people-outline"}
+                    size={15}
+                    color={editVisibility === v ? colors.white : colors.text}
+                  />
+                  <Text style={[styles.visChipText, editVisibility === v && styles.visChipTextActive]}>
+                    {v === "public" ? t("moments.visibilityPublic") : t("moments.visibilityFollowers")}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.editHint}>{t("moments.visibilityHint")}</Text>
             <View style={styles.editActions}>
               <Pressable style={styles.editCancel} onPress={() => setEditing(false)} disabled={saving} accessibilityRole="button">
                 <Text style={styles.editCancelText}>{t("common.cancel")}</Text>
@@ -620,6 +673,7 @@ const styles = StyleSheet.create({
   progressTrack: { flex: 1, height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.35)", overflow: "hidden" },
   progressFill: { height: 3, backgroundColor: colors.white, borderRadius: 2 },
   header: { position: "absolute", left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  ownerTap: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   ownerName: { color: colors.white, fontWeight: "800", fontSize: 15 },
   time: { color: "rgba(255,255,255,0.75)", fontSize: 12 },
   closeBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
@@ -640,11 +694,17 @@ const styles = StyleSheet.create({
   emptyText: { color: colors.textMuted, textAlign: "center", padding: spacing.lg },
   viewerRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
   viewerName: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.text },
+  viewerReaction: { fontSize: 18 },
   viewerTime: { fontSize: 12, color: colors.textMuted },
   headerBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
   editColors: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   editColor: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: colors.border },
   editColorActive: { borderColor: colors.primary, transform: [{ scale: 1.08 }] },
+  editHint: { fontSize: 12, color: colors.textMuted, lineHeight: 17 },
+  visChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 9, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt },
+  visChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  visChipText: { fontSize: 13, fontWeight: "700", color: colors.text },
+  visChipTextActive: { color: colors.white },
   sheetItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md },
   sheetItemText: { fontSize: 16, fontWeight: "700", color: colors.text },
   sheetCancelItem: { marginTop: spacing.sm, backgroundColor: colors.surfaceAlt, justifyContent: "center" },

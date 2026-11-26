@@ -8,7 +8,10 @@ type AuthListener = (event: string, session: Session | null) => void;
 const TABLES_KEY = "ugo.demo.tables";
 const SESSION_KEY = "ugo.demo.session";
 const PENDING_EMAIL_KEY = "ugo.demo.pendingEmail";
-export const DEMO_OTP = "123456";
+// Fixed demo code. __DEV__ is folded to false by Metro in a release bundle, so a
+// production build has no usable demo code even if Supabase keys are missing.
+const DEV_ONLY_OTP = "123456";
+export const DEMO_OTP = __DEV__ ? DEV_ONLY_OTP : "";
 
 const listeners = new Set<AuthListener>();
 
@@ -127,8 +130,11 @@ export function createDemoClient() {
         return { data: {}, error: null };
       },
       async verifyOtp({ email, token }: { email: string; token: string; type: string }) {
-        if (token !== DEMO_OTP) {
-          return { data: { session: null }, error: { message: `Invalid code. Demo mode uses ${DEMO_OTP}.` } };
+        if (!__DEV__) {
+          return { data: { session: null }, error: { message: "Demo sign-in is disabled in production builds." } };
+        }
+        if (token !== DEV_ONLY_OTP) {
+          return { data: { session: null }, error: { message: "Incorrect code" } };
         }
         const session = makeSession(email);
         const tables = await readTables();
