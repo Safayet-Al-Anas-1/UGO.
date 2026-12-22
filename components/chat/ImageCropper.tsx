@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, Image, ActivityIndicator, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { Chip } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 
 type Props = {
@@ -40,6 +40,7 @@ const touchDist = (a: { pageX: number; pageY: number }, b: { pageX: number; page
   Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY));
 
 export function ImageCropper({ uri, visible, onCancel, onDone }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const { width, height } = useWindowDimensions();
   const viewportW = Math.min(width - 32, 420);
@@ -222,7 +223,7 @@ export function ImageCropper({ uri, visible, onCancel, onDone }: Props) {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={styles.header}>
           <Pressable onPress={onCancel} accessibilityRole="button" accessibilityLabel={t("common.cancel")} hitSlop={8}>
-            <Ionicons name="close" size={26} color={colors.white} />
+            <Icon name="close" size={26} color={colors.white} />
           </Pressable>
           <Text style={styles.title}>{t("chat.cropTitle")}</Text>
           <View style={{ width: 26 }} />
@@ -268,11 +269,11 @@ export function ImageCropper({ uri, visible, onCancel, onDone }: Props) {
 
           <View style={styles.zoomRow}>
             <Pressable style={styles.zoomBtn} onPress={() => bumpZoom(1 / 1.3)} accessibilityRole="button" accessibilityLabel={t("chat.zoomOut")}>
-              <Ionicons name="remove" size={20} color={colors.white} />
+              <Icon name="remove" size={20} color={colors.white} />
             </Pressable>
             <Text style={styles.zoomValue}>{view.zoom.toFixed(1)}×</Text>
             <Pressable style={styles.zoomBtn} onPress={() => bumpZoom(1.3)} accessibilityRole="button" accessibilityLabel={t("chat.zoomIn")}>
-              <Ionicons name="add" size={20} color={colors.white} />
+              <Icon name="add" size={20} color={colors.white} />
             </Pressable>
           </View>
 
@@ -292,7 +293,7 @@ export function ImageCropper({ uri, visible, onCancel, onDone }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 40, backgroundColor: "rgba(11,18,32,0.98)" },
   safe: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
@@ -315,7 +316,7 @@ const styles = StyleSheet.create({
   // Apply can't land on Send after the cropper closes.
   actions: { flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xxl + spacing.xl },
   btn: { flex: 1, height: 48, borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
-  btnPrimary: { backgroundColor: colors.primary },
+  btnPrimary: { backgroundColor: colors.primarySolid },
   btnPrimaryText: { color: colors.white, fontWeight: "800", fontSize: 15 },
   btnGhost: { backgroundColor: "rgba(255,255,255,0.12)" },
   btnGhostText: { color: colors.white, fontWeight: "700", fontSize: 15 },

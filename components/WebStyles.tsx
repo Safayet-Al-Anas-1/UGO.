@@ -10,12 +10,17 @@ export function WebStyles() {
     const el = document.createElement("style");
     el.id = id;
     el.textContent = `
-      * { scrollbar-width: thin; scrollbar-color: #C7D2EC #EEF2FB; }
+      * { scrollbar-width: thin; scrollbar-color: var(--ugo-border-strong) var(--ugo-surface-alt); }
       ::-webkit-scrollbar { width: 10px; height: 10px; }
-      ::-webkit-scrollbar-track { background: #EEF2FB; }
-      ::-webkit-scrollbar-thumb { background: #C7D2EC; border-radius: 8px; border: 2px solid #EEF2FB; }
-      ::-webkit-scrollbar-thumb:hover { background: #1E56C8; }
-      html, body, #root { height: 100%; margin: 0; background: #F4F6FC; }
+      ::-webkit-scrollbar-track { background: var(--ugo-surface-alt); }
+      ::-webkit-scrollbar-thumb { background: var(--ugo-border-strong); border-radius: 8px; border: 2px solid var(--ugo-surface-alt); }
+      ::-webkit-scrollbar-thumb:hover { background: var(--ugo-primary); }
+      html, body, #root { height: 100%; margin: 0; }
+      /* Page background follows the theme set on <html data-theme> by the
+         pre-paint script in app/+html.tsx and stores/themeStore.ts. */
+      html, body, #root { background-color: var(--ugo-bg); background-image: none; }
+      html { --ugo-bg: #F4F6FC; --ugo-surface-alt: #EEF2FB; --ugo-border-strong: #C7D2EC; --ugo-primary: #1E56C8; }
+      html[data-theme="dark"] { --ugo-bg: #0B0F17; --ugo-surface-alt: #1D2534; --ugo-border-strong: #38455A; --ugo-primary: #5B8DEF; color-scheme: dark; }
       body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
       input, textarea { outline: none; }
     `;

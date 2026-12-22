@@ -6,11 +6,11 @@ import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/Button";
 import { Avatar } from "@/components/Avatar";
 import { IconButton } from "@/components/ui";
-import { colors, radius, spacing, typography } from "@/constants/theme";
+import { colors, radius, spacing, typography, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { compressPhoto, uploadMedia } from "@/lib/mediaUpload";
@@ -37,6 +37,7 @@ function describeError(error: unknown): string {
 }
 
 export default function CreatePost() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -195,7 +196,7 @@ export default function CreatePost() {
               <View key={`${item.uri}-${i}`} style={styles.mediaWrap}>
                 {item.type === "video" ? (
                   <View style={styles.videoThumb}>
-                    <Ionicons name="play-circle" size={44} color={colors.white} />
+                    <Icon name="play-circle" size={44} color={colors.white} />
                     <Text style={styles.videoThumbLabel}>{t("community.video")}</Text>
                   </View>
                 ) : (
@@ -208,7 +209,7 @@ export default function CreatePost() {
                   accessibilityLabel={t("community.removeMedia")}
                   disabled={busy}
                 >
-                  <Ionicons name="close-circle" size={26} color={colors.white} />
+                  <Icon name="close-circle" size={26} color={colors.white} />
                 </Pressable>
               </View>
             ))}
@@ -223,7 +224,7 @@ export default function CreatePost() {
             accessibilityRole="button"
             accessibilityLabel={t("community.photo")}
           >
-            <Ionicons name="image-outline" size={22} color={colors.primary} />
+            <Icon name="image-outline" size={22} color={colors.primary} />
             <Text style={styles.addBtnText}>{t("community.photo")}</Text>
           </Pressable>
           <Pressable
@@ -233,7 +234,7 @@ export default function CreatePost() {
             accessibilityRole="button"
             accessibilityLabel={t("community.video")}
           >
-            <Ionicons name="videocam-outline" size={22} color={colors.primary} />
+            <Icon name="videocam-outline" size={22} color={colors.primary} />
             <Text style={styles.addBtnText}>{t("community.video")}</Text>
           </Pressable>
         </View>
@@ -272,7 +273,7 @@ export default function CreatePost() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   body: { padding: spacing.lg, gap: spacing.md },
@@ -294,7 +295,7 @@ const styles = StyleSheet.create({
   progressLabel: { flex: 1, fontSize: 14, fontWeight: "700", color: colors.text },
   progressPct: { fontSize: 13, fontWeight: "800", color: colors.primary },
   progressBar: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden" },
-  progressFill: { height: "100%", borderRadius: 3, backgroundColor: colors.primary },
+  progressFill: { height: "100%", borderRadius: 3, backgroundColor: colors.primarySolid },
   errorCard: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft, gap: spacing.sm },
   errorText: { fontSize: 13, color: colors.danger, fontWeight: "600", lineHeight: 19 },
   footer: { padding: spacing.lg, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },

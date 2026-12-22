@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Session } from "@supabase/supabase-js";
+import { hashPassword, makeSalt } from "./password";
 
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
@@ -106,6 +107,23 @@ class DemoQuery {
     await writeTables(tables);
     return { data: inserted, error: null };
   }
+
+  /** `update(values).eq(column, value)` — the only update shape the app uses. */
+  update(values: Row) {
+    const table = this.table;
+    return {
+      async eq(column: string, value: unknown) {
+        const tables = await readTables();
+        const rows = tables[table] ?? [];
+        for (const row of rows) {
+          if (row[column] === value) Object.assign(row, values);
+        }
+        tables[table] = rows;
+        await writeTables(tables);
+        return { data: null, error: null };
+      },
+    };
+  }
 }
 
 export function createDemoClient() {
@@ -113,6 +131,13 @@ export function createDemoClient() {
     auth: {
       async getSession() {
         return { data: { session: await currentSession() }, error: null };
+      },
+      async getUser() {
+        const session = await currentSession();
+        if (!session) {
+          return { data: { user: null }, error: { message: "Not signed in", status: 401 } };
+        }
+        return { data: { user: session.user }, error: null };
       },
       onAuthStateChange(callback: AuthListener) {
         listeners.add(callback);
@@ -126,6 +151,10 @@ export function createDemoClient() {
         };
       },
       async signInWithOtp({ email }: { email: string }) {
+        await AsyncStorage.setItem(PENDING_EMAIL_KEY, email.trim());
+        return { data: {}, error: null };
+      },
+      async resend({ email }: { type?: string; email: string }) {
         await AsyncStorage.setItem(PENDING_EMAIL_KEY, email.trim());
         return { data: {}, error: null };
       },
@@ -148,7 +177,6 @@ export function createDemoClient() {
             university_id: "",
             email,
             phone: "",
-            address: "",
             avatar_path: null,
             rating: 0,
             is_provider: false,
@@ -160,10 +188,123 @@ export function createDemoClient() {
         await setSession(session, "SIGNED_IN");
         return { data: { session }, error: null };
       },
+      async signInWithPassword({ email, password }: { email: string; password: string }) {
+        if (!__DEV__) {
+          return {
+            data: { session: null },
+            error: { message: "Demo sign-in is disabled in production builds.", status: 400 },
+          };
+        }
+        const tables = await readTables();
+        const profile = (tables.profiles ?? []).find(
+          (p) => String(p.email ?? "").trim().toLowerCase() === email.trim().toLowerCase(),
+        );
+        const credential = profile
+          ? (tables.credentials ?? []).find((c) => c.user_id === profile.id)
+          : undefined;
+        const matches =
+          !!credential && credential.hash === hashPassword(password, String(credential.salt));
+        if (!profile || !matches) {
+          return {
+            data: { session: null },
+            error: { message: "Invalid login credentials", status: 400 },
+          };
+        }
+        const session = makeSession(String(profile.email));
+        await setSession(session, "SIGNED_IN");
+        return { data: { session }, error: null };
+      },
+      async updateUser({ password, data }: { password?: string; data?: Record<string, unknown> }) {
+        if (password) {
+          const session = await currentSession();
+          if (session) {
+            const tables = await readTables();
+            const rows = (tables.credentials ??= []);
+            const salt = makeSalt();
+            const entry = {
+              user_id: session.user.id,
+              salt,
+              hash: hashPassword(password, salt),
+              updated_at: new Date().toISOString(),
+            };
+            const index = rows.findIndex((r) => r.user_id === session.user.id);
+            if (index >= 0) rows[index] = entry;
+            else rows.push(entry);
+            await writeTables(tables);
+          }
+        }
+
+        const session = await currentSession();
+        if (!session) return { data: { user: null }, error: null };
+
+        // Account metadata (onboarding_step, full_name, ...) lives on the user,
+        // not on the profile row, exactly like Supabase.
+        const next: Session = data
+          ? {
+              ...session,
+              user: {
+                ...session.user,
+                user_metadata: { ...session.user.user_metadata, ...data },
+              },
+            }
+          : session;
+
+        // Keep the profile row in step for any code that still reads it.
+        if (data) {
+          const tables = await readTables();
+          const profile = (tables.profiles ?? []).find((p) => p.id === next.user.id);
+          if (profile) {
+            Object.assign(profile, data);
+            await writeTables(tables);
+          }
+        }
+
+        await setSession(next, "USER_UPDATED");
+        return { data: { user: next.user }, error: null };
+      },
+      async signInWithOAuth() {
+        return {
+          data: { provider: "google", url: null },
+          error: { message: "Google sign-in needs the app server. Use your Student ID and password." },
+        };
+      },
       async signOut() {
         await setSession(null, "SIGNED_OUT");
         return { error: null };
       },
+    },
+    /**
+     * The password-reset functions used before the email-code reset flow.
+     * Kept in local storage so any remaining demo path still works offline.
+     */
+    async rpc(name: string, params?: Record<string, unknown>) {
+      const tables = await readTables();
+      const profiles = tables.profiles ?? [];
+      const last10 = (value: unknown) => String(value ?? "").replace(/\D/g, "").slice(-10);
+      const phone = last10(params?.p_phone);
+      const profile = phone.length === 10 ? profiles.find((p) => last10(p.phone) === phone) : undefined;
+
+      if (name === "reset_account_exists") return { data: !!profile, error: null };
+      if (name === "reset_password") {
+        if (!profile) return { data: "no_account", error: null };
+        const password = String(params?.p_password ?? "");
+        if (password.length < 8) return { data: "weak_password", error: null };
+        const rows = (tables.credentials ??= []);
+        const salt = makeSalt();
+        const entry = {
+          user_id: profile.id,
+          salt,
+          hash: hashPassword(password, salt),
+          updated_at: new Date().toISOString(),
+        };
+        const index = rows.findIndex((r) => r.user_id === profile.id);
+        if (index >= 0) rows[index] = entry;
+        else rows.push(entry);
+        profile.password_set_at = new Date().toISOString();
+        await writeTables(tables);
+        return { data: "ok", error: null };
+      }
+      return { data: null, error: { message: `Unknown function ${name}` } };
     },
     from(table: string) {
       return new DemoQuery(table);
@@ -173,6 +314,9 @@ export function createDemoClient() {
         return {
           async upload(path: string, _file: unknown, _options?: unknown) {
             return { data: { path }, error: null };
+          },
+          getPublicUrl(path: string) {
+            return { data: { publicUrl: path } };
           },
         };
       },

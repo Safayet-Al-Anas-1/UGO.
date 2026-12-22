@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, Text, StyleSheet, FlatList, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { MomentsStrip } from "@/features/moments/MomentsStrip";
 import { PostCard } from "@/features/community/PostCard";
 import { EmptyState } from "@/components/ui";
 import { FeedSkeleton } from "@/components/Skeleton";
-import { Logo } from "@/components/Logo";
-import { colors, radius, spacing, shadow } from "@/constants/theme";
+import { AppWordmark } from "@/components/AppWordmark";
+import { colors, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { buildEngagement, rankForYou, rankLatest } from "@/lib/recommend";
 import type { Post } from "@/lib/types";
@@ -23,6 +23,7 @@ const DWELL_MIN_MS = 8000;
 const PAGE_SIZE = 12;
 
 export default function Community() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -111,9 +112,9 @@ export default function Community() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.appbar}>
-        <Logo size={26} />
-        <Text style={styles.title}>{t("community.title")}</Text>
-        <View style={{ width: 40 }} />
+        <AppWordmark size={26} />
+        <Text style={styles.title} numberOfLines={1}>{t("community.title")}</Text>
+        
       </View>
 
       <View style={styles.tabs}>
@@ -125,7 +126,7 @@ export default function Community() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === key }}
           >
-            <Ionicons
+            <Icon
               name={key === "foryou" ? "sparkles" : "time-outline"}
               size={16}
               color={tab === key ? colors.white : colors.textMuted}
@@ -162,19 +163,19 @@ export default function Community() {
       )}
 
       <Pressable style={styles.fab} onPress={() => router.push("/create-post")} accessibilityRole="button" accessibilityLabel={t("community.createPost")}>
-        <Ionicons name="add" size={30} color={colors.navy} />
+        <Icon name="add" size={30} color={colors.navy} />
       </Pressable>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   appbar: { height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
-  title: { fontSize: 18, fontWeight: "800", color: colors.text },
+  title: { flex: 1, textAlign: "center", fontSize: 18, fontWeight: "800", color: colors.text },
   tabs: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 7, borderRadius: radius.full, backgroundColor: colors.surfaceAlt },
-  tabActive: { backgroundColor: colors.primary },
+  tabActive: { backgroundColor: colors.primarySolid },
   tabText: { fontSize: 13, fontWeight: "800", color: colors.textMuted },
   tabTextActive: { color: colors.white },
   strip: { marginHorizontal: -spacing.lg, marginTop: -spacing.lg, marginBottom: spacing.lg },

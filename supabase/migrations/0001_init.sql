@@ -37,7 +37,7 @@ create table profiles (
 );
 
 create table verifications (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references profiles(id) on delete cascade,
   id_card_path text not null,
   selfie_paths text[] not null default '{}',
@@ -48,7 +48,7 @@ create table verifications (
 );
 
 create table providers (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references profiles(id) on delete cascade,
   is_online boolean default false,
   current_lat double precision,
@@ -57,7 +57,7 @@ create table providers (
 );
 
 create table vehicles (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   provider_id uuid not null references providers(id) on delete cascade,
   type text not null check (type in ('bike','car')),
   model text, plate text, photo_path text, license_path text,
@@ -66,7 +66,7 @@ create table vehicles (
 );
 
 create table rides (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   rider_id uuid not null references profiles(id),
   provider_id uuid references providers(id),
   vehicle_id uuid references vehicles(id),
@@ -89,7 +89,7 @@ create table ride_passengers (
 );
 
 create table price_offers (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   ride_id uuid references rides(id) on delete cascade,
   from_user uuid references profiles(id),
   amount numeric not null,
@@ -98,7 +98,7 @@ create table price_offers (
 );
 
 create table parcels (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   requester_id uuid references profiles(id),
   provider_id uuid references providers(id),
   category text not null check (category in ('assignment','food','parcel')),
@@ -112,7 +112,7 @@ create table parcels (
 );
 
 create table trips_ledger (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid references profiles(id),
   ride_id uuid references rides(id),
   parcel_id uuid references parcels(id),
@@ -122,7 +122,7 @@ create table trips_ledger (
 );
 
 create table ratings_reviews (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   ride_id uuid references rides(id),
   parcel_id uuid references parcels(id),
   from_user uuid references profiles(id),
@@ -133,7 +133,7 @@ create table ratings_reviews (
 );
 
 create table moments (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid references profiles(id) on delete cascade,
   media_path text, caption text, location_tag text,
   privacy text default 'campus' check (privacy in ('public','campus','friends')),
@@ -150,7 +150,7 @@ create table moment_views (
 );
 
 create table conversations (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   created_at timestamptz default now()
 );
 
@@ -162,7 +162,7 @@ create table conversation_members (
 );
 
 create table messages (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   conversation_id uuid references conversations(id) on delete cascade,
   sender_id uuid references profiles(id),
   body text, image_path text,
@@ -170,7 +170,7 @@ create table messages (
 );
 
 create table posts (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid references profiles(id) on delete cascade,
   body text check (char_length(body) <= 500),
   image_path text,
@@ -185,14 +185,14 @@ create table post_likes (
 );
 
 create table post_comments (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   post_id uuid references posts(id) on delete cascade,
   user_id uuid references profiles(id),
   body text, created_at timestamptz default now()
 );
 
 create table reports (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   reporter_id uuid references profiles(id),
   target_type text not null, target_id uuid, reason text,
   status text default 'open', created_at timestamptz default now()
@@ -205,7 +205,7 @@ create table blocks (
 );
 
 create table notifications (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid references profiles(id) on delete cascade,
   title text, body text, data jsonb, read boolean default false,
   created_at timestamptz default now()

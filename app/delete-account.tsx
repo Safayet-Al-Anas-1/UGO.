@@ -2,11 +2,11 @@ import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/ui";
 import { Input } from "@/components/Input";
-import { colors, radius, spacing, typography } from "@/constants/theme";
+import { colors, radius, spacing, typography, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { isDemoMode, supabase } from "@/lib/supabase";
@@ -15,6 +15,7 @@ import { useOnboardingStore } from "@/stores/onboardingStore";
 import { toast } from "@/stores/toastStore";
 
 export default function DeleteAccount() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -62,13 +63,13 @@ export default function DeleteAccount() {
       </View>
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.warnCard}>
-          <View style={styles.warnIcon}><Ionicons name="warning" size={26} color={colors.danger} /></View>
+          <View style={styles.warnIcon}><Icon name="warning" size={26} color={colors.danger} /></View>
           <Text style={styles.warnTitle}>{t("deleteAccount.warnTitle")}</Text>
           <Text style={styles.warnBody}>{t("deleteAccount.warnBody")}</Text>
           <View style={styles.list}>
             {(["ride.title", "profile.posts", "profile.moments"] as const).map((key) => (
               <View key={key} style={styles.listRow}>
-                <Ionicons name="close-circle" size={16} color={colors.danger} />
+                <Icon name="close-circle" size={16} color={colors.danger} />
                 <Text style={styles.listText}>{t(key)}</Text>
               </View>
             ))}
@@ -93,7 +94,7 @@ export default function DeleteAccount() {
         {isDemoMode ? <Text style={styles.demoHint}>{t("deleteAccount.demoHint")}</Text> : null}
 
         <Pressable style={styles.dangerBtn} onPress={confirm} disabled={busy} accessibilityRole="button">
-          <Ionicons name="trash" size={18} color={colors.white} />
+          <Icon name="trash" size={18} color={colors.white} />
           <Text style={styles.dangerText}>{busy ? t("common.loading") : t("deleteAccount.action")}</Text>
         </Pressable>
         <Button title={t("common.cancel")} variant="ghost" onPress={() => router.back()} />
@@ -102,13 +103,13 @@ export default function DeleteAccount() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { fontSize: 18, fontWeight: "800", color: colors.text },
   body: { padding: spacing.lg, gap: spacing.md },
   warnCard: { backgroundColor: colors.dangerSoft, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.danger, padding: spacing.lg, gap: spacing.sm },
-  warnIcon: { width: 48, height: 48, borderRadius: radius.full, backgroundColor: colors.white, alignItems: "center", justifyContent: "center" },
+  warnIcon: { width: 48, height: 48, borderRadius: radius.full, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   warnTitle: { fontSize: 18, fontWeight: "800", color: colors.danger },
   warnBody: { fontSize: 14, color: colors.text, lineHeight: 21 },
   list: { gap: 6, marginTop: spacing.sm },

@@ -6,11 +6,11 @@ import {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { MomentVideo } from "@/components/MomentVideo";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { isVideoSource } from "@/lib/mediaUpload";
@@ -150,6 +150,7 @@ export function MomentViewerHost() {
 }
 
 function Viewer() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const { width, height } = useWindowDimensions();
@@ -462,22 +463,22 @@ function Viewer() {
             accessibilityRole="button"
             accessibilityLabel={t("moments.resetPhoto")}
           >
-            <Ionicons name="scan-outline" size={18} color={colors.white} />
+            <Icon name="scan-outline" size={18} color={colors.white} />
           </Pressable>
         ) : null}
         {isOwner ? (
           <>
             <Pressable onPress={openViewers} style={styles.viewersBtn} accessibilityRole="button">
-              <Ionicons name="eye-outline" size={18} color={colors.white} />
+              <Icon name="eye-outline" size={18} color={colors.white} />
               <Text style={styles.viewersText}>{t("moments.seenBy")}</Text>
             </Pressable>
             <Pressable onPress={() => setMenuOpen(true)} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={t("moments.menu")}>
-              <Ionicons name="ellipsis-horizontal" size={18} color={colors.white} />
+              <Icon name="ellipsis-horizontal" size={18} color={colors.white} />
             </Pressable>
           </>
         ) : null}
         <Pressable onPress={close} accessibilityLabel={t("common.close")} style={styles.closeBtn}>
-          <Ionicons name="close" size={26} color={colors.white} />
+          <Icon name="close" size={26} color={colors.white} />
         </Pressable>
       </View>
 
@@ -503,7 +504,7 @@ function Viewer() {
               onSubmitEditing={() => void sendReply(reply)}
             />
             <Pressable onPress={() => void sendReply(reply)} accessibilityLabel={t("chat.send")} disabled={sending}>
-              <Ionicons name="send" size={22} color={colors.white} />
+              <Icon name="send" size={22} color={colors.white} />
             </Pressable>
           </View>
           <View style={styles.reactions}>
@@ -546,11 +547,11 @@ function Viewer() {
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>{t("moments.menu")}</Text>
             <Pressable style={styles.sheetItem} onPress={openEdit} accessibilityRole="button">
-              <Ionicons name="create-outline" size={20} color={colors.text} />
+              <Icon name="create-outline" size={20} color={colors.text} />
               <Text style={styles.sheetItemText}>{t("common.edit")}</Text>
             </Pressable>
             <Pressable style={styles.sheetItem} onPress={() => { setMenuOpen(false); setConfirmDelete(true); }} accessibilityRole="button">
-              <Ionicons name="trash-outline" size={20} color={colors.danger} />
+              <Icon name="trash-outline" size={20} color={colors.danger} />
               <Text style={[styles.sheetItemText, { color: colors.danger }]}>{t("common.delete")}</Text>
             </Pressable>
             <Pressable style={[styles.sheetItem, styles.sheetCancelItem]} onPress={() => setMenuOpen(false)} accessibilityRole="button">
@@ -611,7 +612,7 @@ function Viewer() {
                   accessibilityRole="button"
                   accessibilityState={{ selected: editVisibility === v }}
                 >
-                  <Ionicons
+                  <Icon
                     name={v === "public" ? "earth-outline" : "people-outline"}
                     size={15}
                     color={editVisibility === v ? colors.white : colors.text}
@@ -663,7 +664,7 @@ function shade(hex: string): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.navy },
   textLayer: { alignItems: "center", justifyContent: "center", padding: spacing.xxl },
   textMoment: { color: colors.white, fontSize: 30, fontWeight: "800", textAlign: "center", lineHeight: 40 },
@@ -688,7 +689,7 @@ const styles = StyleSheet.create({
   reaction: { fontSize: 28 },
   floatReact: { position: "absolute", fontSize: 72 },
   sheetScrim: { flex: 1, backgroundColor: colors.scrim, justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.white, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, paddingBottom: spacing.xxl },
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, paddingBottom: spacing.xxl },
   sheetHandle: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: colors.border, marginBottom: spacing.md },
   sheetTitle: { fontSize: 18, fontWeight: "800", color: colors.text, marginBottom: spacing.md },
   emptyText: { color: colors.textMuted, textAlign: "center", padding: spacing.lg },
@@ -702,7 +703,7 @@ const styles = StyleSheet.create({
   editColorActive: { borderColor: colors.primary, transform: [{ scale: 1.08 }] },
   editHint: { fontSize: 12, color: colors.textMuted, lineHeight: 17 },
   visChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 9, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt },
-  visChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  visChipActive: { backgroundColor: colors.primarySolid, borderColor: colors.primary },
   visChipText: { fontSize: 13, fontWeight: "700", color: colors.text },
   visChipTextActive: { color: colors.white },
   sheetItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md },
@@ -720,7 +721,7 @@ const styles = StyleSheet.create({
   editActions: { flexDirection: "row", gap: spacing.md, marginTop: spacing.sm },
   editCancel: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.surfaceAlt, alignItems: "center", justifyContent: "center" },
   editCancelText: { color: colors.text, fontWeight: "700", fontSize: 15 },
-  editSave: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  editSave: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center" },
   editSaveText: { color: colors.white, fontWeight: "800", fontSize: 15 },
   editDisabled: { opacity: 0.5 },
 });

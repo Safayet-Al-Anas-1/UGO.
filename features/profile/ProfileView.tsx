@@ -3,11 +3,11 @@ import { View, Text, StyleSheet, ScrollView, Pressable, type NativeScrollEvent, 
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useTheme, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { isVideoSource } from "@/lib/mediaUpload";
@@ -24,16 +24,18 @@ type Tab = "posts" | "moments" | "rides" | "ratings" | "money";
 const PAGE_SIZE = 12;
 
 function Stars({ value, size = 13 }: { value: number; size?: number }) {
+  useTheme();
   return (
     <View style={{ flexDirection: "row", gap: 1 }}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Ionicons key={n} name={n <= Math.round(value) ? "star" : "star-outline"} size={size} color={colors.accent} />
+        <Icon key={n} name={n <= Math.round(value) ? "star" : "star-outline"} size={size} color={colors.accent} />
       ))}
     </View>
   );
 }
 
 export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isOwn: boolean; initialTab?: Tab }) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -155,7 +157,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
             <Text style={styles.name} numberOfLines={1}>{displayName(profile)}</Text>
             {email ? (
               <View style={styles.verified}>
-                <Ionicons name="checkmark-circle" size={14} color={colors.primary} />
+                <Icon name="checkmark-circle" size={14} color={colors.primary} />
                 <Text style={styles.verifiedText} numberOfLines={1}>{email}</Text>
               </View>
             ) : null}
@@ -242,7 +244,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
                       />
                     ) : firstIsVideo ? (
                       <View style={[StyleSheet.absoluteFill, styles.videoTile]}>
-                        <Ionicons name="play-circle" size={30} color={colors.white} />
+                        <Icon name="play-circle" size={30} color={colors.white} />
                       </View>
                     ) : (
                       <View style={[StyleSheet.absoluteFill, styles.textTile]}>
@@ -280,7 +282,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
                     />
                   ) : m.media_path ? (
                     <View style={[StyleSheet.absoluteFill, styles.videoTile]}>
-                      <Ionicons name="play-circle" size={30} color={colors.white} />
+                      <Icon name="play-circle" size={30} color={colors.white} />
                     </View>
                   ) : (
                     <View style={[StyleSheet.absoluteFill, styles.textTile, { backgroundColor: m.bg_color ?? colors.primary }]}>
@@ -288,7 +290,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
                     </View>
                   )}
                   {m.visibility === "followers" ? (
-                    <View style={styles.lock}><Ionicons name="people" size={12} color={colors.white} /></View>
+                    <View style={styles.lock}><Icon name="people" size={12} color={colors.white} /></View>
                   ) : null}
                 </Pressable>
               ))}
@@ -308,13 +310,13 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
                 accessibilityRole="button"
               >
                 <View style={styles.rideIcon}>
-                  <Ionicons name={r.service === "parcel" ? "cube-outline" : r.service === "bike" ? "bicycle-outline" : "car-sport-outline"} size={20} color={colors.primary} />
+                  <Icon name={r.service === "parcel" ? "cube-outline" : r.service === "bike" ? "bicycle-outline" : "car-sport-outline"} size={20} color={colors.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rideTitle} numberOfLines={1}>{r.pickup_label} → {r.destination_label}</Text>
                   <Text style={styles.rideMeta}>{t(`status.${r.status}`)} · {r.service} · {formatBdt(r.fare)}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+                <Icon name="chevron-forward" size={18} color={colors.textMuted} />
               </Pressable>
             ))
           )
@@ -347,7 +349,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
           <View style={{ gap: spacing.md }}>
             <View style={styles.moneyCard}>
               <View style={styles.moneyHead}>
-                <Ionicons name="lock-closed" size={14} color={colors.primary} />
+                <Icon name="lock-closed" size={14} color={colors.primary} />
                 <Text style={styles.moneyPrivate}>{t("profile.moneyOnlyYou")}</Text>
               </View>
               <View style={styles.moneyRow}><Text style={styles.moneyLabel}>{t("profile.grossFares")}</Text><Text style={styles.moneyValue}>{formatBdt(earnings.gross)}</Text></View>
@@ -367,7 +369,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
               charges.map((c) => (
                 <View key={c.id} style={styles.chargeRow}>
                   <View style={[styles.chargeIcon, { backgroundColor: c.paid ? colors.successSoft : colors.dangerSoft }]}>
-                    <Ionicons name={c.paid ? "checkmark" : "time-outline"} size={16} color={c.paid ? colors.success : colors.danger} />
+                    <Icon name={c.paid ? "checkmark" : "time-outline"} size={16} color={c.paid ? colors.success : colors.danger} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rideTitle}>{formatBdt(c.amount)}</Text>
@@ -386,7 +388,7 @@ export function ProfileView({ userId, isOwn, initialTab }: { userId: string; isO
 
 const TILE_GAP = 3;
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   headerTitle: { fontSize: 18, fontWeight: "800", color: colors.text },
@@ -407,7 +409,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: spacing.md },
   tabs: { gap: spacing.sm, paddingVertical: spacing.xs },
   tab: { paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.full, backgroundColor: colors.surfaceAlt },
-  tabActive: { backgroundColor: colors.primary },
+  tabActive: { backgroundColor: colors.primarySolid },
   tabText: { fontSize: 13, fontWeight: "800", color: colors.textMuted },
   tabTextActive: { color: colors.white },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: TILE_GAP, marginHorizontal: -TILE_GAP },

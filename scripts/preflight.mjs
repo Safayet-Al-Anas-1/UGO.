@@ -121,10 +121,14 @@ if (!supabaseUrl.startsWith("https://")) {
   else ok("SUPABASE_ANON_KEY set");
   if (/YOUR|CHANGE|xxxx/i.test(anonKey)) fail("SUPABASE_ANON_KEY still contains a placeholder");
 }
-if (!env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY) {
-  warn("EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is empty — place search falls back to OpenStreetMap");
+// Map, geocoding and routing keys belong to the Edge Functions, never the bundle.
+if (env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || env.EXPO_PUBLIC_ORS_API_KEY) {
+  fail(
+    "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY / EXPO_PUBLIC_ORS_API_KEY are bundled into the app. " +
+      "Remove them from .env and set GOOGLE_MAPS_API_KEY / ORS_API_KEY as Supabase secrets",
+  );
 } else {
-  ok("GOOGLE_MAPS_API_KEY set");
+  ok("no map or routing key in the client bundle");
 }
 
 // ---- 5. Backend reality check -----------------------------------------------

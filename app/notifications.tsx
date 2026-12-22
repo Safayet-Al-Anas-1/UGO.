@@ -2,10 +2,10 @@ import React from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { EmptyState, IconButton } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import type { AppNotification } from "@/lib/types";
@@ -17,6 +17,7 @@ import { useMomentViewerStore } from "@/stores/momentViewerStore";
 const CAT_ICON = { ride: "car-sport", parcel: "cube", moment: "aperture", post: "people", request_taken: "checkmark-circle", system: "notifications" } as const;
 
 export default function Notifications() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -58,7 +59,7 @@ export default function Notifications() {
               <Pressable key={n.id} style={[styles.row, !n.read && styles.rowUnread]} onPress={() => void open(n)} accessibilityRole="button">
                 <View>
                   <Avatar profile={actor} size={48} />
-                  <View style={styles.catBadge}><Ionicons name={CAT_ICON[n.category]} size={12} color={colors.white} /></View>
+                  <View style={styles.catBadge}><Icon name={CAT_ICON[n.category]} size={12} color={colors.white} /></View>
                 </View>
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={styles.text}>{n.text}</Text>
@@ -70,7 +71,7 @@ export default function Notifications() {
           })
         )}
         <Pressable style={styles.settingsLink} onPress={() => router.push("/settings")} accessibilityRole="button">
-          <Ionicons name="settings-outline" size={20} color={colors.primary} />
+          <Icon name="settings-outline" size={20} color={colors.primary} />
           <Text style={styles.settingsText}>{t("notifications.settings")}</Text>
         </Pressable>
       </ScrollView>
@@ -78,7 +79,7 @@ export default function Notifications() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { flex: 1, fontSize: 18, fontWeight: "800", color: colors.text },
@@ -86,10 +87,10 @@ const styles = StyleSheet.create({
   body: { paddingVertical: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   rowUnread: { backgroundColor: colors.primarySoft },
-  catBadge: { position: "absolute", right: -2, bottom: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.white },
+  catBadge: { position: "absolute", right: -2, bottom: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.white },
   text: { fontSize: 14, color: colors.text, lineHeight: 20, fontWeight: "600" },
   time: { fontSize: 12, color: colors.textMuted },
-  unreadDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+  unreadDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primarySolid },
   settingsLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm, margin: spacing.lg, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
   settingsText: { color: colors.primary, fontWeight: "700", fontSize: 15 },
 });

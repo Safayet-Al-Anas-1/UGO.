@@ -1,8 +1,8 @@
 import React, { useEffect } from "react";
 import { StyleSheet, View, Pressable, type StyleProp, type ViewStyle } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { colors } from "@/constants/theme";
+import { colors, useThemedStyles } from "@/constants/theme";
 import { useVideoStore } from "@/stores/videoStore";
 
 interface Props {
@@ -20,6 +20,7 @@ interface Props {
  * through this component.
  */
 export function MomentVideo({ uri, paused = false, soundToggle = true, soundStyle }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const muted = useVideoStore((s) => s.muted);
   const toggleMuted = useVideoStore((s) => s.toggleMuted);
 
@@ -64,14 +65,14 @@ export function MomentVideo({ uri, paused = false, soundToggle = true, soundStyl
           accessibilityLabel={muted ? "Unmute video" : "Mute video"}
           accessibilityState={{ selected: muted }}
         >
-          <Ionicons name={muted ? "volume-mute" : "volume-high"} size={16} color={colors.white} />
+          <Icon name={muted ? "volume-mute" : "volume-high"} size={16} color={colors.white} />
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   soundBtn: {
     position: "absolute", right: 10, bottom: 10, width: 32, height: 32, borderRadius: 16,
     backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center",

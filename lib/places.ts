@@ -1,8 +1,16 @@
-import { DHAKA_CENTER, searchPlaces, type LatLng } from "@/lib/dhaka";
+import { DHAKA_CENTER, inBangladesh, searchPlaces, type LatLng } from "@/lib/dhaka";
+import { callGeo, geoApiEnabled } from "@/lib/geoApi";
 
-const apiKey = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? "").trim();
-
-export const isGooglePlacesConfigured = apiKey.length > 10;
+/**
+ * Place search and place details.
+ *
+ * The Google Places key is NOT in this file (or anywhere in the bundle) any more:
+ * search runs through the `geocode` Edge Function, which holds the key as a secret
+ * and applies a per-user rate limit. Without a configured server the app falls
+ * back to the curated Dhaka list plus the public Nominatim instance, so the demo
+ * keeps working offline.
+ */
+export const isRemotePlaceSearch = geoApiEnabled;
 
 export type PlaceSource = "google" | "osm" | "local";
 
@@ -24,8 +32,15 @@ export type PlaceDetails = {
   lng: number;
 };
 
+/** `limited` is the number of seconds to wait when the server rate limit is hit. */
+export type PlaceSearchOutcome = {
+  rows: PlaceSuggestion[];
+  limited: number | null;
+};
+
 const CACHE_TTL = 5 * 60 * 1000;
-const cache = new Map<string, { at: number; list: PlaceSuggestion[] }>();
+const CACHE_MAX = 60;
+const cache = new Map<string, { at: number; rows: PlaceSuggestion[] }>();
 
 type GooglePrediction = {
   placePrediction?: {
@@ -71,6 +86,7 @@ export function parseNominatimPlaces(payload: unknown): PlaceSuggestion[] {
     const lat = Number(row.lat);
     const lng = Number(row.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (!inBangladesh({ lat, lng })) continue;
     const display = (row.display_name ?? "").trim();
     const primary = (row.name ?? "").trim() || display.split(",")[0]?.trim() || "Place";
     const secondary = display.split(",").slice(1).join(",").trim();
@@ -109,82 +125,123 @@ function dedupe(list: PlaceSuggestion[]): PlaceSuggestion[] {
   return out;
 }
 
-async function googleAutocomplete(query: string, bias: LatLng): Promise<PlaceSuggestion[]> {
-  const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey },
-    body: JSON.stringify({
-      input: query,
-      languageCode: "en",
-      includedRegionCodes: ["bd"],
-      locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 30000 } },
-    }),
-  });
-  if (!res.ok) return [];
-  return parseGoogleSuggestions(await res.json());
+type ServerSuggestion = {
+  id?: string;
+  source?: string;
+  primary?: string;
+  secondary?: string;
+  lat?: number;
+  lng?: number;
+};
+
+function fromServer(rows: ServerSuggestion[]): PlaceSuggestion[] {
+  const out: PlaceSuggestion[] = [];
+  for (const row of rows) {
+    const id = typeof row.id === "string" ? row.id.trim() : "";
+    const primary = typeof row.primary === "string" ? row.primary.trim() : "";
+    if (!id || !primary) continue;
+    const lat = Number(row.lat);
+    const lng = Number(row.lng);
+    const hasPoint = Number.isFinite(lat) && Number.isFinite(lng) && inBangladesh({ lat, lng });
+    if (typeof row.lat === "number" && typeof row.lng === "number" && !hasPoint) continue;
+    out.push({
+      id,
+      source: row.source === "google" ? "google" : "osm",
+      primary,
+      secondary: typeof row.secondary === "string" ? row.secondary.trim() : "",
+      ...(hasPoint ? { lat, lng } : {}),
+    });
+  }
+  return out;
 }
 
-async function nominatimAutocomplete(query: string): Promise<PlaceSuggestion[]> {
+// Keyless fallback used only when the server is not configured.
+async function nominatimAutocomplete(query: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=bd&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  const res = await fetch(url, { headers: { Accept: "application/json" }, signal });
   if (!res.ok) return [];
   return parseNominatimPlaces(await res.json());
 }
 
-export async function autocompletePlaces(query: string, bias: LatLng = DHAKA_CENTER): Promise<PlaceSuggestion[]> {
-  const q = query.trim();
-  if (q.length < 2) return [];
-  const key = `${q.toLowerCase()}|${bias.lat.toFixed(2)},${bias.lng.toFixed(2)}`;
+function cacheGet(key: string): PlaceSuggestion[] | null {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.list;
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL) {
+    cache.delete(key);
+    return null;
+  }
+  return hit.rows;
+}
 
-  let list: PlaceSuggestion[] = [];
-  if (isGooglePlacesConfigured) {
-    try {
-      list = await googleAutocomplete(q, bias);
-    } catch {
-      list = [];
+function cacheSet(key: string, rows: PlaceSuggestion[]): void {
+  if (rows.length === 0) return;
+  if (cache.size >= CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { at: Date.now(), rows });
+}
+
+export async function autocompletePlaces(
+  query: string,
+  bias: LatLng = DHAKA_CENTER,
+  signal?: AbortSignal,
+): Promise<PlaceSearchOutcome> {
+  const q = query.trim();
+  if (q.length < 2) return { rows: [], limited: null };
+
+  const key = `${q.toLowerCase()}|${bias.lat.toFixed(2)},${bias.lng.toFixed(2)}`;
+  const cached = cacheGet(key);
+  if (cached) return { rows: cached, limited: null };
+
+  if (isRemotePlaceSearch) {
+    const result = await callGeo<{ results?: ServerSuggestion[] }>(
+      "geocode",
+      { action: "autocomplete", query: q, lat: bias.lat, lng: bias.lng },
+      signal,
+    );
+    if (result.ok) {
+      const rows = dedupe(fromServer(result.data.results ?? [])).slice(0, 8);
+      if (rows.length > 0) {
+        cacheSet(key, rows);
+        return { rows, limited: null };
+      }
+    } else if (result.limited) {
+      // Keep the typed query useful: show the built-in Dhaka list and a note.
+      return { rows: localSuggestions(q), limited: result.limited };
     }
   }
-  if (list.length === 0) {
-    const local = localSuggestions(q);
-    let remote: PlaceSuggestion[] = [];
-    try {
-      remote = await nominatimAutocomplete(q);
-    } catch {
-      remote = [];
-    }
-    list = dedupe([...local, ...remote]).slice(0, 8);
-  }
 
-  if (list.length > 0) cache.set(key, { at: Date.now(), list });
-  return list;
+  const local = localSuggestions(q);
+  let remote: PlaceSuggestion[] = [];
+  try {
+    remote = await nominatimAutocomplete(q, signal);
+  } catch {
+    remote = [];
+  }
+  const rows = dedupe([...local, ...remote]).slice(0, 8);
+  cacheSet(key, rows);
+  return { rows, limited: null };
 }
 
 export async function resolvePlace(place: PlaceSuggestion): Promise<PlaceDetails | null> {
-  if (place.source === "google") {
-    try {
-      const url = `https://places.googleapis.com/v1/places/${encodeURIComponent(place.id)}?fields=id,displayName,formattedAddress,location&languageCode=en`;
-      const res = await fetch(url, { headers: { "X-Goog-Api-Key": apiKey } });
-      if (!res.ok) return null;
-      const data = (await res.json()) as {
-        displayName?: { text?: string };
-        formattedAddress?: string;
-        location?: { latitude?: number; longitude?: number };
-      };
-      const lat = data.location?.latitude;
-      const lng = data.location?.longitude;
-      if (typeof lat !== "number" || typeof lng !== "number") return null;
+  if (place.source === "google" && isRemotePlaceSearch) {
+    const result = await callGeo<{ place?: { id?: string; name?: string; address?: string; lat?: number; lng?: number } }>(
+      "geocode",
+      { action: "details", placeId: place.id },
+    );
+    const found = result.ok ? result.data.place : null;
+    const lat = Number(found?.lat);
+    const lng = Number(found?.lng);
+    if (found && Number.isFinite(lat) && Number.isFinite(lng)) {
       return {
-        id: place.id,
+        id: found.id ?? place.id,
         source: "google",
-        name: data.displayName?.text ?? place.primary,
-        address: data.formattedAddress ?? place.secondary,
+        name: found.name ?? place.primary,
+        address: found.address ?? place.secondary,
         lat,
         lng,
       };
-    } catch {
-      return null;
     }
   }
   if (typeof place.lat === "number" && typeof place.lng === "number") {

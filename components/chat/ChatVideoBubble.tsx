@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import Svg, { Circle } from "react-native-svg";
-import { colors, radius } from "@/constants/theme";
+import { colors, radius, useThemedStyles } from "@/constants/theme";
 import { perfLog } from "@/lib/chatVideo";
 import { useVideoStore } from "@/stores/videoStore";
 
@@ -30,6 +30,7 @@ type Props = {
  * file, shows a spinner while it buffers and plays with sound.
  */
 export function ChatVideoBubble({ messageId, uri, thumb, progress = null, failed = false, failedText, onRetry }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const focused = useIsFocused();
   const activeId = useVideoStore((s) => s.activeId);
   const setActive = useVideoStore((s) => s.setActive);
@@ -83,14 +84,14 @@ export function ChatVideoBubble({ messageId, uri, thumb, progress = null, failed
             <ProgressRing progress={progress ?? 0} />
           ) : failed ? (
             <View style={styles.failedPill}>
-              <Ionicons name="refresh" size={13} color={colors.white} />
+              <Icon name="refresh" size={13} color={colors.white} />
               <Text style={styles.failedText} numberOfLines={2}>
                 {failedText}
               </Text>
             </View>
           ) : (
             <View style={styles.playCircle}>
-              <Ionicons name="play" size={22} color={colors.white} style={{ marginLeft: 2 }} />
+              <Icon name="play" size={22} color={colors.white} style={{ marginLeft: 2 }} />
             </View>
           )}
         </Pressable>
@@ -100,6 +101,7 @@ export function ChatVideoBubble({ messageId, uri, thumb, progress = null, failed
 }
 
 function ProgressRing({ progress }: { progress: number }) {
+  const styles = useThemedStyles(makeStyles);
   const size = 46;
   const stroke = 4;
   const r = (size - stroke) / 2;
@@ -127,6 +129,7 @@ function ProgressRing({ progress }: { progress: number }) {
 }
 
 function ChatVideoPlayer({ uri }: { uri: string }) {
+  const styles = useThemedStyles(makeStyles);
   const muted = useVideoStore((s) => s.muted);
   const toggleMuted = useVideoStore((s) => s.toggleMuted);
   const [buffering, setBuffering] = useState(true);
@@ -175,13 +178,13 @@ function ChatVideoPlayer({ uri }: { uri: string }) {
         accessibilityLabel={muted ? "Unmute video" : "Mute video"}
         accessibilityState={{ selected: muted }}
       >
-        <Ionicons name={muted ? "volume-mute" : "volume-high"} size={14} color={colors.white} />
+        <Icon name={muted ? "volume-mute" : "volume-high"} size={14} color={colors.white} />
       </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   frame: { width: WIDTH, height: HEIGHT, borderRadius: radius.md, overflow: "hidden", backgroundColor: "#000", marginBottom: 4 },
   placeholder: { backgroundColor: "#111827" },
   playCircle: {

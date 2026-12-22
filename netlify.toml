@@ -1,0 +1,27 @@
+# Netlify hosting for the Ugo! web app.
+# Netlify runs the build and publishes the static export; no server is needed.
+[build]
+  command = "npm run export:web"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Expo Router is a single-page app: every unknown path must load index.html,
+# otherwise refreshing on /chat/123 shows "page not found".
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Expo's generated bundles are content-hashed, so they can be cached forever.
+[[headers]]
+  for = "/_expo/static/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

@@ -3,12 +3,12 @@ import { View, Text, StyleSheet, FlatList, Pressable } from "react-native";
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { EmptyState } from "@/components/ui";
 import { ChatSkeleton } from "@/components/Skeleton";
-import { Logo } from "@/components/Logo";
-import { colors, spacing } from "@/constants/theme";
+import { AppWordmark } from "@/components/AppWordmark";
+import { colors, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { displayName } from "@/lib/types";
 import { clockTime } from "@/lib/time";
@@ -18,6 +18,7 @@ import { useDataStore, type ConversationSummary } from "@/stores/dataStore";
 const PAGE_SIZE = 15;
 
 export default function ChatList() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -72,7 +73,7 @@ export default function ChatList() {
                     <Image source={{ uri: replied.reply_thumb }} style={styles.replyThumb} contentFit="cover" cachePolicy="memory-disk" />
                   ) : (
                     <View style={[styles.replyThumb, styles.replyFallback]}>
-                      <Ionicons name={replied.reply_to_type === "moment" ? "flash" : "newspaper"} size={13} color={colors.primary} />
+                      <Icon name={replied.reply_to_type === "moment" ? "flash" : "newspaper"} size={13} color={colors.primary} />
                     </View>
                   )}
                   <Text style={styles.preview} numberOfLines={1}>
@@ -92,15 +93,15 @@ export default function ChatList() {
         </Pressable>
       );
     },
-    [actorId, router, t],
+    [actorId, router, t, styles],
   );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.appbar}>
-        <Logo size={26} />
-        <Text style={styles.title}>{t("chat.title")}</Text>
-        <View style={{ width: 40 }} />
+        <AppWordmark size={26} />
+        <Text style={styles.title} numberOfLines={1}>{t("chat.title")}</Text>
+        
       </View>
 
       {!ready && conversations.length === 0 ? (
@@ -124,10 +125,10 @@ export default function ChatList() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   appbar: { height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
-  title: { fontSize: 18, fontWeight: "800", color: colors.text },
+  title: { flex: 1, textAlign: "center", fontSize: 18, fontWeight: "800", color: colors.text },
   body: { paddingVertical: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   rowBody: { flex: 1, gap: 3 },
@@ -141,6 +142,6 @@ const styles = StyleSheet.create({
   replyThumb: { width: 26, height: 26, borderRadius: 6 },
   replyFallback: { backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center" },
   previewUnread: { color: colors.text, fontWeight: "700" },
-  unread: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
+  unread: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
   unreadText: { color: colors.white, fontSize: 12, fontWeight: "800" },
 });

@@ -12,7 +12,10 @@ export type Profile = {
   university_id: string;
   email: string;
   phone: string;
-  address: string;
+  /** Filled on the sign-up page; older accounts have none. */
+  department?: string | null;
+  /** Set when the student chose a password (Student ID login). */
+  password_set_at?: string | null;
   avatar_path: string | null;
   bio?: string | null;
   rating: number;
@@ -22,6 +25,9 @@ export type Profile = {
   suspended?: boolean;
   suspended_reason?: string | null;
   suspended_at?: string | null;
+  /** Emergency contact the rider asks their live position be shared with. */
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
 };
 
 export type Verification = {
@@ -41,6 +47,9 @@ export type RequestStatus =
   | "open"
   | "taken"
   | "on_the_way"
+  /** Driver tapped "Start ride": the planned route is being followed. */
+  | "in_progress"
+  /** Legacy value, still read so older rows keep working. */
   | "picked_up"
   | "completed"
   | "cancelled"
@@ -78,6 +87,16 @@ export type RideRequest = {
   completed_at: string | null;
   ended_early?: boolean;
   end_reason?: string | null;
+  /** Planned pickup → destination polyline, kept on the ride once it starts. */
+  route_polyline?: LatLng[] | null;
+  started_at?: string | null;
+  started_by?: string | null;
+  /** Set when a safety alert is raised; visible to admin reviewers. */
+  flagged?: boolean;
+  flag_reason?: string | null;
+  /** Deviation bookkeeping: consecutive off-route readings and last alert time. */
+  deviation_streak?: number;
+  deviation_alert_at?: string | null;
 };
 
 // ---- Moments ----
@@ -174,6 +193,61 @@ export type RideLocationPing = {
   recorded_at: string;
 };
 
+// ---- Live ride tracking + safety ----
+export type RideLivePosition = {
+  request_id: string;
+  user_id: string;
+  role: RideRole;
+  location: LatLng;
+  accuracy: number | null;
+  speed: number | null;
+  heading: number | null;
+  sharing: boolean;
+  recorded_at: string;
+};
+
+/** One short trail row per shared reading; deleted when the ride ends (24 h cap). */
+export type RideLocationTrail = {
+  id: string;
+  request_id: string;
+  user_id: string;
+  role: RideRole;
+  location: LatLng;
+  accuracy: number | null;
+  recorded_at: string;
+};
+
+export type RideSafetyKind =
+  | "started"
+  | "deviation"
+  | "ok"
+  | "danger"
+  | "share_stopped"
+  | "report"
+  | "no_response"
+  | "reroute"
+  | "completed";
+
+export type RideSafetyResponse = "ok" | "danger";
+
+export type RideSafetyEvent = {
+  id: string;
+  request_id: string;
+  kind: RideSafetyKind;
+  actor_id: string | null;
+  role: RideRole | null;
+  note: string | null;
+  created_at: string;
+};
+
+export type AdminFlaggedRide = {
+  request: RideRequest;
+  requester: Profile | null;
+  acceptor: Profile | null;
+  events: RideSafetyEvent[];
+  last_position: LatLng | null;
+};
+
 export type AdminRideSummary = {
   request: RideRequest;
   requester: Profile | null;
@@ -252,7 +326,8 @@ type ProfileInsert = {
   university_id: string;
   email: string;
   phone?: string;
-  address?: string;
+  department?: string | null;
+  password_set_at?: string | null;
   avatar_path?: string | null;
   bio?: string | null;
   rating?: number;
@@ -262,6 +337,8 @@ type ProfileInsert = {
   suspended?: boolean;
   suspended_reason?: string | null;
   suspended_at?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
 };
 
 type VerificationInsert = {
@@ -284,6 +361,16 @@ export interface Database {
     Views: { [_ in never]: never };
     Functions: {
       search_people: { Args: { q: string; max_rows?: number }; Returns: Profile[] };
+      /** Student ID -> account email + status flags (search-only, no secrets). */
+      login_lookup: {
+        Args: { p_student_id: string };
+        Returns: { email: string; active: boolean; password_set: boolean }[];
+      };
+      /** Phone number -> account email, for "Forgot password?". */
+      forgot_lookup: {
+        Args: { p_phone: string };
+        Returns: { email: string; active: boolean }[];
+      };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

@@ -3,10 +3,10 @@ import { View, Text, StyleSheet, Pressable, useWindowDimensions } from "react-na
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { Loading } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { displayName } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
@@ -23,11 +23,12 @@ function Control({
   active,
   onPress,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: string;
   label: string;
   active?: boolean;
   onPress: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <Pressable
       onPress={onPress}
@@ -35,12 +36,13 @@ function Control({
       accessibilityLabel={label}
       style={[styles.control, active && styles.controlActive]}
     >
-      <Ionicons name={icon} size={24} color={active ? colors.navy : colors.white} />
+      <Icon name={icon} size={24} color={active ? colors.navy : colors.white} />
     </Pressable>
   );
 }
 
 export default function CallScreen() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string; mode?: string }>();
@@ -89,10 +91,10 @@ export default function CallScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
         <Pressable onPress={endCall} accessibilityRole="button" accessibilityLabel={t("common.back")} hitSlop={8}>
-          <Ionicons name="chevron-down" size={26} color={colors.white} />
+          <Icon name="chevron-down" size={26} color={colors.white} />
         </Pressable>
         <View style={styles.modePill}>
-          <Ionicons name={mode === "video" ? "videocam" : "call"} size={14} color={colors.white} />
+          <Icon name={mode === "video" ? "videocam" : "call"} size={14} color={colors.white} />
           <Text style={styles.modeText}>{mode === "video" ? t("call.videoTitle") : t("call.audioTitle")}</Text>
         </View>
         <View style={{ width: 26 }} />
@@ -117,7 +119,7 @@ export default function CallScreen() {
                 <CameraView style={StyleSheet.absoluteFill} facing="front" />
               ) : (
                 <View style={styles.selfPlaceholder}>
-                  <Ionicons name="videocam-off" size={22} color="rgba(255,255,255,0.7)" />
+                  <Icon name="videocam-off" size={22} color="rgba(255,255,255,0.7)" />
                 </View>
               )}
               <View style={styles.selfLabelWrap}>
@@ -167,14 +169,14 @@ export default function CallScreen() {
           />
         ) : null}
         <Pressable onPress={endCall} accessibilityRole="button" accessibilityLabel={t("call.end")} style={styles.endBtn}>
-          <Ionicons name="call" size={26} color={colors.white} style={styles.endIcon} />
+          <Icon name="call" size={26} color={colors.white} style={styles.endIcon} />
         </Pressable>
       </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.navy },
   topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   modePill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full, backgroundColor: "rgba(255,255,255,0.12)" },

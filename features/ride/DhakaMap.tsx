@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, StyleSheet, Pressable, Platform, Text, Image } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import Ionicons from "@expo/vector-icons/Ionicons";
-import { colors, radius, shadow } from "@/constants/theme";
+import { Icon } from "@/components/Icon";
+import { colors, radius, shadow, useThemedStyles } from "@/constants/theme";
 import { DHAKA_CENTER, type LatLng } from "@/lib/dhaka";
 import { TILE_PROVIDERS, clampZoom, clampZoomFloat, metersPerPixel, project, screenPoint, unproject, viewportTiles } from "@/lib/tiles";
 
 export type MemberMarker = { id: string; location: LatLng; hue: number; name?: string };
 
+/** A live participant marker: the driver's bike/car, or the passenger. */
+export type LiveMarker = { id: string; location: LatLng; icon?: string; tint?: string };
+
 type Props = {
   userLocation?: LatLng | null;
   userAccuracy?: number | null;
   members?: MemberMarker[];
+  liveMarkers?: LiveMarker[];
   pickup?: LatLng | null;
   destination?: LatLng | null;
   acceptorLocation?: LatLng | null;
@@ -27,10 +31,11 @@ type Props = {
 };
 
 export function DhakaMap({
-  userLocation, userAccuracy, members = [], pickup, destination, acceptorLocation, route,
+  userLocation, userAccuracy, members = [], liveMarkers = [], pickup, destination, acceptorLocation, route,
   mode = "view", onCenterChange, onLocate, centerOverride, height = 320, rounded = true, showControls = true,
   attributionOffset = 4,
 }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const [center, setCenter] = useState<LatLng>(centerOverride ?? pickup ?? userLocation ?? DHAKA_CENTER);
   const [zoom, setZoom] = useState(mode === "view" ? 15 : 16);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -216,11 +221,24 @@ export function DhakaMap({
         );
       })}
 
+      {liveMarkers.map((m) => {
+        const q = marker(m.location);
+        return (
+          <View
+            key={m.id}
+            pointerEvents="none"
+            style={[styles.carMarker, { left: q.x - 17, top: q.y - 17 }, m.tint ? { backgroundColor: m.tint } : null]}
+          >
+            <Icon name={m.icon ?? "car"} size={18} color={colors.white} />
+          </View>
+        );
+      })}
+
       {acceptorLocation ? (() => {
         const q = marker(acceptorLocation);
         return (
           <View pointerEvents="none" style={[styles.carMarker, { left: q.x - 17, top: q.y - 17 }]}>
-            <Text style={styles.carGlyph}>🚗</Text>
+            <Icon name="car" size={18} color={colors.white} />
           </View>
         );
       })() : null}
@@ -243,7 +261,7 @@ export function DhakaMap({
 
       {mode !== "view" ? (
         <View style={styles.centerPin} pointerEvents="none">
-          <Ionicons name="location" size={40} color={mode === "pickup" ? colors.accentDark : colors.primary} />
+          <Icon name="location" size={40} color={mode === "pickup" ? colors.accentDark : colors.primary} />
           <View style={styles.centerPinShadow} />
         </View>
       ) : null}
@@ -252,14 +270,14 @@ export function DhakaMap({
         <View style={styles.controlsWrap} pointerEvents="box-none">
           <View style={styles.controls}>
             <Pressable style={styles.ctrlBtn} onPress={() => zoomBy(1)} accessibilityLabel="Zoom in">
-              <Ionicons name="add" size={22} color={colors.text} />
+              <Icon name="add" size={22} color={colors.text} />
             </Pressable>
             <Pressable style={styles.ctrlBtn} onPress={() => zoomBy(-1)} accessibilityLabel="Zoom out">
-              <Ionicons name="remove" size={22} color={colors.text} />
+              <Icon name="remove" size={22} color={colors.text} />
             </Pressable>
             {onLocate ? (
-              <Pressable style={[styles.ctrlBtn, { backgroundColor: colors.primary }]} onPress={onLocate} accessibilityLabel="Locate me">
-                <Ionicons name="locate" size={20} color={colors.white} />
+              <Pressable style={[styles.ctrlBtn, { backgroundColor: colors.primarySolid }]} onPress={onLocate} accessibilityLabel="Locate me">
+                <Icon name="locate" size={20} color={colors.white} />
               </Pressable>
             ) : null}
           </View>
@@ -274,6 +292,7 @@ export function DhakaMap({
 }
 
 function Pin({ p, label, color }: { p: { x: number; y: number }; label: string; color: string }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View pointerEvents="none" style={[styles.pin, { left: p.x - 18, top: p.y - 46 }]}>
       <View style={[styles.pinHead, { backgroundColor: color }]}>
@@ -284,13 +303,13 @@ function Pin({ p, label, color }: { p: { x: number; y: number }; label: string; 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   wrap: { width: "100%", backgroundColor: "#DDE6F0", position: "relative", overflow: "hidden" },
   tileLayer: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   overlay: { position: "absolute", top: 0, left: 0 },
   controlsWrap: { position: "absolute", left: 12, top: 0, bottom: 0, justifyContent: "center" },
   controls: { gap: 8 },
-  ctrlBtn: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.white, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border, ...shadow.card },
+  ctrlBtn: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border, ...shadow.card },
   attribution: { position: "absolute", left: 6, backgroundColor: "rgba(255,255,255,0.82)", paddingHorizontal: 5, paddingVertical: 2, borderRadius: 4 },
   attributionText: { fontSize: 9, color: "#4B5563" },
   centerPin: { position: "absolute", top: "50%", left: "50%", marginTop: -40, marginLeft: -20, alignItems: "center" },
@@ -298,12 +317,12 @@ const styles = StyleSheet.create({
   member: { position: "absolute", width: 26, height: 26 },
   memberOuter: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.white },
   memberInner: { width: 10, height: 10, borderRadius: 5 },
-  carMarker: { position: "absolute", width: 34, height: 34, borderRadius: 17, backgroundColor: colors.primary, borderWidth: 3, borderColor: colors.white, alignItems: "center", justifyContent: "center" },
+  carMarker: { position: "absolute", width: 34, height: 34, borderRadius: 17, backgroundColor: colors.primarySolid, borderWidth: 3, borderColor: colors.white, alignItems: "center", justifyContent: "center" },
   carGlyph: { fontSize: 15 },
   userWrap: { position: "absolute", width: 0, height: 0, alignItems: "center", justifyContent: "center" },
   accuracy: { position: "absolute", backgroundColor: "rgba(30,86,200,0.14)", borderWidth: 1, borderColor: "rgba(30,86,200,0.28)" },
   userGlow: { position: "absolute", width: 44, height: 44, borderRadius: 22, left: -22, top: -22, backgroundColor: "rgba(30,86,200,0.18)" },
-  userDot: { position: "absolute", width: 18, height: 18, borderRadius: 9, left: -9, top: -9, backgroundColor: colors.primary, borderWidth: 3, borderColor: colors.white },
+  userDot: { position: "absolute", width: 18, height: 18, borderRadius: 9, left: -9, top: -9, backgroundColor: colors.primarySolid, borderWidth: 3, borderColor: colors.white },
   pin: { position: "absolute", width: 36, alignItems: "center" },
   pinHead: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: colors.white },
   pinText: { color: colors.white, fontSize: 15, fontWeight: "900" },

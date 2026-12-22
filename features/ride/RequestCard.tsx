@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { Card, Badge } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { displayName, type RideRequest } from "@/lib/types";
@@ -17,6 +17,7 @@ import { toast } from "@/stores/toastStore";
 const SERVICE_ICON = { bike: "bicycle", car: "car-sport", parcel: "cube" } as const;
 
 export function RequestCard({ request }: { request: RideRequest }) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -72,7 +73,7 @@ export function RequestCard({ request }: { request: RideRequest }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{displayName(requester)}</Text>
             <View style={styles.subRow}>
-              <Ionicons name="star" size={13} color={colors.accent} />
+              <Icon name="star" size={13} color={colors.accent} />
               <Text style={styles.rating}>{(requester?.rating ?? 0).toFixed(1)}</Text>
               <Text style={styles.dot}>·</Text>
               <Text style={styles.time}>{timeAgo(request.created_at, t)}</Text>
@@ -80,7 +81,7 @@ export function RequestCard({ request }: { request: RideRequest }) {
           </View>
         </Pressable>
         <View style={[styles.service, { backgroundColor: request.service === "parcel" ? colors.accentSoft : colors.primarySoft }]}>
-          <Ionicons name={SERVICE_ICON[request.service]} size={16} color={request.service === "parcel" ? colors.accentDark : colors.primary} />
+          <Icon name={SERVICE_ICON[request.service]} size={16} color={request.service === "parcel" ? colors.accentDark : colors.primary} />
           <Text style={[styles.serviceText, { color: request.service === "parcel" ? colors.accentDark : colors.primary }]}>{t(`ride.${request.service}`)}</Text>
         </View>
       </View>
@@ -89,7 +90,7 @@ export function RequestCard({ request }: { request: RideRequest }) {
         <View style={styles.routeDots}>
           <View style={[styles.dotA, { backgroundColor: colors.accent }]} />
           <View style={styles.routeLine} />
-          <View style={[styles.dotB, { backgroundColor: colors.primary }]} />
+          <View style={[styles.dotB, { backgroundColor: colors.primarySolid }]} />
         </View>
         <View style={{ flex: 1, gap: 8 }}>
           <Text style={styles.place} numberOfLines={1}>{request.pickup_label}</Text>
@@ -102,26 +103,26 @@ export function RequestCard({ request }: { request: RideRequest }) {
       </View>
 
       <View style={styles.stats}>
-        <View style={styles.stat}><Ionicons name="navigate-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{request.distance_km} km</Text></View>
-        <View style={styles.stat}><Ionicons name="time-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{request.duration_min} min</Text></View>
-        {request.parcel ? <View style={styles.stat}><Ionicons name="person-outline" size={14} color={colors.textMuted} /><Text style={styles.statText} numberOfLines={1}>{request.parcel.receiver_name}</Text></View> : null}
-        {request.service === "car" ? <View style={styles.stat}><Ionicons name="people-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{t("ride.seatCount", { count: request.seats ?? 1 })}</Text></View> : null}
+        <View style={styles.stat}><Icon name="navigate-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{request.distance_km} km</Text></View>
+        <View style={styles.stat}><Icon name="time-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{request.duration_min} min</Text></View>
+        {request.parcel ? <View style={styles.stat}><Icon name="person-outline" size={14} color={colors.textMuted} /><Text style={styles.statText} numberOfLines={1}>{request.parcel.receiver_name}</Text></View> : null}
+        {request.service === "car" ? <View style={styles.stat}><Icon name="people-outline" size={14} color={colors.textMuted} /><Text style={styles.statText}>{t("ride.seatCount", { count: request.seats ?? 1 })}</Text></View> : null}
       </View>
 
       <View style={styles.footer}>
         {taken ? (
           <View style={styles.takenRow}>
             <Badge label={t(`status.${request.status}`)} tone={request.status === "taken" ? "muted" : request.status === "completed" ? "success" : "warning"} />
-            {isOwn ? <Pressable onPress={() => router.push(`/request/${request.id}`)} style={styles.viewBtn}><Text style={styles.viewText}>{t("ride.yourRequest")}</Text><Ionicons name="chevron-forward" size={16} color={colors.primary} /></Pressable> : null}
+            {isOwn ? <Pressable onPress={() => router.push(`/request/${request.id}`)} style={styles.viewBtn}><Text style={styles.viewText}>{t("ride.yourRequest")}</Text><Icon name="chevron-forward" size={16} color={colors.primary} /></Pressable> : null}
           </View>
         ) : isOwn ? (
           <Pressable onPress={() => router.push(`/request/${request.id}`)} style={styles.ownBtn} accessibilityRole="button">
             <Text style={styles.ownText}>{t("ride.yourRequest")}</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+            <Icon name="chevron-forward" size={18} color={colors.primary} />
           </Pressable>
         ) : (
           <Pressable onPress={() => void accept()} disabled={busy} style={[styles.acceptBtn, busy && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel={t("ride.accept")}>
-            <Ionicons name="checkmark-circle" size={20} color={colors.white} />
+            <Icon name="checkmark-circle" size={20} color={colors.white} />
             <Text style={styles.acceptText}>{busy ? t("common.loading") : t("ride.accept")}</Text>
           </Pressable>
         )}
@@ -130,7 +131,7 @@ export function RequestCard({ request }: { request: RideRequest }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   card: { gap: spacing.md, padding: spacing.lg },
   cardTaken: { opacity: 0.62 },
   head: { flexDirection: "row", alignItems: "center", gap: spacing.md },
@@ -155,7 +156,7 @@ const styles = StyleSheet.create({
   stat: { flexDirection: "row", alignItems: "center", gap: 5 },
   statText: { fontSize: 13, color: colors.textMuted, fontWeight: "600", maxWidth: 140 },
   footer: { marginTop: spacing.xs },
-  acceptBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, borderRadius: radius.md, backgroundColor: colors.primary },
+  acceptBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, borderRadius: radius.md, backgroundColor: colors.primarySolid },
   acceptText: { color: colors.white, fontSize: 16, fontWeight: "800" },
   ownBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, height: 48, borderRadius: radius.md, backgroundColor: colors.primarySoft },
   ownText: { color: colors.primary, fontSize: 15, fontWeight: "800" },

@@ -49,8 +49,7 @@ create index if not exists notifications_unread_idx on notifications(user_id) wh
 create index if not exists post_likes_post_idx on post_likes(post_id);
 create index if not exists post_comments_post_created_idx on post_comments(post_id, created_at);
 
-create index if not exists follows_follower_idx on follows(follower_id);
-create index if not exists follows_following_idx on follows(following_id);
+-- Follows indexes live with the table that owns them: 0012_follows.sql.
 
 create index if not exists profiles_email_idx on profiles(lower(email));
 create index if not exists requests_created_at_idx on requests(created_at desc);

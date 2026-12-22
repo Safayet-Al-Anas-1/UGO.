@@ -3,22 +3,24 @@ import { View, Text, StyleSheet, ScrollView, TextInput, Pressable } from "react-
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
 import { Card, IconButton, Loading } from "@/components/ui";
 import { DhakaMap, type MemberMarker } from "@/features/ride/DhakaMap";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { formatBdt } from "@/lib/dhaka";
 import { clockTime, timeAgo } from "@/lib/time";
 import { PRICING } from "@/config/pricing";
-import { displayName, type AdminRideSummary, type AdminUserSummary, type RideLocationPing, type RideRating, type Verification } from "@/lib/types";
+import { displayName, type AdminFlaggedRide, type AdminRideSummary, type AdminUserSummary, type RideLocationPing, type RideRating, type Verification } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { toast } from "@/stores/toastStore";
 
 export default function AdminScreen() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -35,21 +37,24 @@ export default function AdminScreen() {
   const [history, setHistory] = useState<RideLocationPing[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [verifications, setVerifications] = useState<Verification[]>([]);
+  const [flagged, setFlagged] = useState<AdminFlaggedRide[]>([]);
   const [rejectFor, setRejectFor] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
   const load = useCallback(async () => {
     if (!actorId) return;
-    const [data, rides, ratings, ids] = await Promise.all([
+    const [data, rides, ratings, ids, safety] = await Promise.all([
       backend.listAdminSummaries(actorId),
       backend.listAdminRides(actorId),
       backend.listAllRatings(actorId),
       backend.listVerifications(actorId),
+      backend.listFlaggedRides(actorId),
     ]);
     setRows(data);
     setLiveRides(rides);
     setRatingFeed(ratings);
     setVerifications(ids);
+    setFlagged(safety);
     setLoading(false);
   }, [actorId]);
 
@@ -123,7 +128,7 @@ export default function AdminScreen() {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         {header}
         <View style={styles.center}>
-          <Ionicons name="lock-closed-outline" size={42} color={colors.textMuted} />
+          <Icon name="lock-closed-outline" size={42} color={colors.textMuted} />
           <Text style={styles.emptyText}>{t("admin.notAuthorized")}</Text>
         </View>
       </SafeAreaView>
@@ -140,7 +145,7 @@ export default function AdminScreen() {
       <ScrollView contentContainerStyle={styles.body}>
         <Card style={{ gap: spacing.md }}>
           <View style={styles.overviewHead}>
-            <Ionicons name="shield-checkmark" size={20} color={colors.primary} />
+            <Icon name="shield-checkmark" size={20} color={colors.primary} />
             <Text style={styles.cardTitle}>{displayName(me)}</Text>
           </View>
           <View style={styles.statsRow}>
@@ -159,10 +164,53 @@ export default function AdminScreen() {
           </Text>
         </Card>
 
+        {/* Safety: rides flagged by a Danger alert. Live position stays visible here only. */}
+        <Card style={{ gap: spacing.md }}>
+          <View style={styles.sectionHead}>
+            <Icon name="warning" size={18} color={colors.danger} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{t("admin.safetyTitle")}</Text>
+              <Text style={styles.sectionHint}>{t("admin.safetyHint")}</Text>
+            </View>
+          </View>
+          {flagged.length === 0 ? (
+            <Text style={styles.emptyText}>{t("admin.safetyEmpty")}</Text>
+          ) : (
+            flagged.map((row) => (
+              <View key={row.request.id} style={styles.verifBlock}>
+                <Text style={styles.userName} numberOfLines={1}>
+                  {row.request.pickup_label} → {row.request.destination_label}
+                </Text>
+                <Text style={styles.userEmail}>
+                  {displayName(row.requester)} · {displayName(row.acceptor)} · {t(`status.${row.request.status}`)}
+                </Text>
+                <Text style={styles.userEmail}>
+                  {row.events.length} {t("admin.safetyEvents")} · {timeAgo(row.events[0]?.created_at ?? row.request.created_at, t)}
+                </Text>
+                {row.last_position ? (
+                  <Text style={styles.userEmail}>
+                    {t("safety.livePosition")}: {row.last_position.lat.toFixed(5)}, {row.last_position.lng.toFixed(5)}
+                  </Text>
+                ) : null}
+                {row.events[0] ? (
+                  <Text style={styles.userEmail} numberOfLines={2}>
+                    {row.events[0].kind}{row.events[0].note ? ` · ${row.events[0].note}` : ""}
+                  </Text>
+                ) : null}
+                <Button
+                  title={t("admin.openRide")}
+                  variant="ghost"
+                  onPress={() => router.push(`/request/${row.request.id}`)}
+                />
+              </View>
+            ))
+          )}
+        </Card>
+
         {/* Student ID review: Pending / Approved / Rejected, with a reason on reject */}
         <Card style={{ gap: spacing.md }}>
           <View style={styles.sectionHead}>
-            <Ionicons name="card" size={18} color={colors.primary} />
+            <Icon name="card" size={18} color={colors.primary} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cardTitle}>{t("admin.verifTitle")}</Text>
               <Text style={styles.sectionHint}>{t("admin.verifHint")}</Text>
@@ -250,7 +298,7 @@ export default function AdminScreen() {
                             style={[styles.actionBtn, { backgroundColor: colors.dangerSoft }]}
                             accessibilityRole="button"
                           >
-                            <Ionicons name="close-circle" size={15} color={colors.danger} />
+                            <Icon name="close-circle" size={15} color={colors.danger} />
                             <Text style={[styles.actionText, { color: colors.danger }]}>{t("admin.verifReject")}</Text>
                           </Pressable>
                         </View>
@@ -263,7 +311,7 @@ export default function AdminScreen() {
                           style={[styles.actionBtn, { backgroundColor: colors.successSoft }]}
                           accessibilityRole="button"
                         >
-                          <Ionicons name="checkmark-circle" size={15} color={colors.success} />
+                          <Icon name="checkmark-circle" size={15} color={colors.success} />
                           <Text style={[styles.actionText, { color: colors.success }]}>{t("admin.verifApprove")}</Text>
                         </Pressable>
                         <Pressable
@@ -272,7 +320,7 @@ export default function AdminScreen() {
                           style={[styles.actionBtn, { backgroundColor: colors.dangerSoft }]}
                           accessibilityRole="button"
                         >
-                          <Ionicons name="close-circle" size={15} color={colors.danger} />
+                          <Icon name="close-circle" size={15} color={colors.danger} />
                           <Text style={[styles.actionText, { color: colors.danger }]}>{t("admin.verifReject")}</Text>
                         </Pressable>
                       </View>
@@ -287,7 +335,7 @@ export default function AdminScreen() {
         {/* Live rides: both parties' current positions + saved history */}
         <Card style={{ gap: spacing.md }}>
           <View style={styles.sectionHead}>
-            <Ionicons name="navigate" size={18} color={colors.primary} />
+            <Icon name="navigate" size={18} color={colors.primary} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cardTitle}>{t("admin.liveTitle")}</Text>
               <Text style={styles.sectionHint}>{t("admin.liveHint")}</Text>
@@ -334,12 +382,12 @@ export default function AdminScreen() {
 
                   <View style={styles.partyRow}>
                     <View style={styles.partyCell}>
-                      <Ionicons name="person" size={13} color={colors.primary} />
+                      <Icon name="person" size={13} color={colors.primary} />
                       <Text style={styles.partyName} numberOfLines={1}>{ride.requester?.first_name ?? "—"}</Text>
                       <Text style={styles.partyTime}>{ride.requester_location ? clockTime(ride.last_ping_at ?? "") : "—"}</Text>
                     </View>
                     <View style={styles.partyCell}>
-                      <Ionicons name="car" size={13} color={colors.accentDark} />
+                      <Icon name="car" size={13} color={colors.accentDark} />
                       <Text style={styles.partyName} numberOfLines={1}>{ride.acceptor?.first_name ?? "—"}</Text>
                       <Text style={styles.partyTime}>{ride.acceptor_location ? clockTime(ride.last_ping_at ?? "") : "—"}</Text>
                     </View>
@@ -351,7 +399,7 @@ export default function AdminScreen() {
                   </Text>
 
                   <Pressable onPress={() => void toggleHistory(ride.request.id)} style={styles.historyBtn} accessibilityRole="button">
-                    <Ionicons name={open ? "time" : "time-outline"} size={15} color={colors.primary} />
+                    <Icon name={open ? "time" : "time-outline"} size={15} color={colors.primary} />
                     <Text style={styles.historyBtnText}>{open ? t("admin.hideHistory") : t("admin.viewHistory")}</Text>
                   </Pressable>
 
@@ -364,7 +412,7 @@ export default function AdminScreen() {
                       <View style={styles.historyList}>
                         {history.map((ping) => (
                           <View key={ping.id} style={styles.historyRow}>
-                            <Ionicons name={ping.role === "acceptor" ? "car" : "person"} size={12} color={ping.role === "acceptor" ? colors.accentDark : colors.primary} />
+                            <Icon name={ping.role === "acceptor" ? "car" : "person"} size={12} color={ping.role === "acceptor" ? colors.accentDark : colors.primary} />
                             <Text style={styles.historyName} numberOfLines={1}>
                               {ping.role === "acceptor" ? ride.acceptor?.first_name ?? "—" : ride.requester?.first_name ?? "—"}
                             </Text>
@@ -384,7 +432,7 @@ export default function AdminScreen() {
         {/* Ratings & feedback review */}
         <Card style={{ gap: spacing.md }}>
           <View style={styles.sectionHead}>
-            <Ionicons name="star" size={18} color={colors.accent} />
+            <Icon name="star" size={18} color={colors.accent} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cardTitle}>{t("admin.ratingsTitle")}</Text>
               <Text style={styles.sectionHint}>{t("admin.ratingsHint")}</Text>
@@ -402,7 +450,7 @@ export default function AdminScreen() {
                   <View style={styles.ratingTop}>
                     <View style={styles.ratingStars}>
                       {[1, 2, 3, 4, 5].map((n) => (
-                        <Ionicons key={n} name={n <= rating.stars ? "star" : "star-outline"} size={15} color={colors.accent} />
+                        <Icon key={n} name={n <= rating.stars ? "star" : "star-outline"} size={15} color={colors.accent} />
                       ))}
                     </View>
                     <Text style={styles.ratingTime}>{timeAgo(rating.created_at, t)}</Text>
@@ -434,7 +482,7 @@ export default function AdminScreen() {
                 </View>
                 {profile.suspended ? (
                   <View style={styles.blockedBadge}>
-                    <Ionicons name="ban" size={12} color={colors.danger} />
+                    <Icon name="ban" size={12} color={colors.danger} />
                     <Text style={styles.blockedBadgeText}>{t("admin.suspendedBadge")}</Text>
                   </View>
                 ) : null}
@@ -462,7 +510,7 @@ export default function AdminScreen() {
                     style={[styles.actionBtn, { backgroundColor: colors.successSoft }]}
                     accessibilityRole="button"
                   >
-                    <Ionicons name="checkmark-done" size={15} color={colors.success} />
+                    <Icon name="checkmark-done" size={15} color={colors.success} />
                     <Text style={[styles.actionText, { color: colors.success }]}>{t("admin.markPaid")}</Text>
                   </Pressable>
                 ) : null}
@@ -476,7 +524,7 @@ export default function AdminScreen() {
                   style={[styles.actionBtn, { backgroundColor: profile.suspended ? colors.primarySoft : colors.dangerSoft }]}
                   accessibilityRole="button"
                 >
-                  <Ionicons name={profile.suspended ? "lock-open" : "ban"} size={15} color={profile.suspended ? colors.primary : colors.danger} />
+                  <Icon name={profile.suspended ? "lock-open" : "ban"} size={15} color={profile.suspended ? colors.primary : colors.danger} />
                   <Text style={[styles.actionText, { color: profile.suspended ? colors.primary : colors.danger }]}>
                     {profile.suspended ? t("admin.unblock") : t("admin.block")}
                   </Text>
@@ -487,7 +535,7 @@ export default function AdminScreen() {
                   style={[styles.actionBtn, { backgroundColor: colors.primarySoft }]}
                   accessibilityRole="button"
                 >
-                  <Ionicons name="chatbubble-ellipses" size={15} color={colors.primary} />
+                  <Icon name="chatbubble-ellipses" size={15} color={colors.primary} />
                   <Text style={[styles.actionText, { color: colors.primary }]}>{t("admin.message")}</Text>
                 </Pressable>
               </View>
@@ -509,7 +557,7 @@ export default function AdminScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={t("admin.send")}
                   >
-                    <Ionicons name="send" size={18} color={colors.white} />
+                    <Icon name="send" size={18} color={colors.white} />
                   </Pressable>
                 </View>
               ) : null}
@@ -521,7 +569,7 @@ export default function AdminScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   headerTitle: { fontSize: 18, fontWeight: "800", color: colors.text },
@@ -555,7 +603,7 @@ const styles = StyleSheet.create({
   actionText: { fontSize: 12, fontWeight: "800" },
   composer: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm },
   input: { flex: 1, minHeight: 44, maxHeight: 110, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: 10, fontSize: 14, color: colors.text, backgroundColor: colors.background },
-  sendBtn: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  sendBtn: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center" },
   emptyText: { textAlign: "center", color: colors.textMuted, padding: spacing.lg },
   sectionHead: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   sectionHint: { fontSize: 12, color: colors.textMuted, lineHeight: 16, marginTop: 2 },

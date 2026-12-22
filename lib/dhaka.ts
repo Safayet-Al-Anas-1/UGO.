@@ -14,6 +14,13 @@ export function inDhaka(p: LatLng): boolean {
   return p.lat >= DHAKA_BOUNDS.south && p.lat <= DHAKA_BOUNDS.north && p.lng >= DHAKA_BOUNDS.west && p.lng <= DHAKA_BOUNDS.east;
 }
 
+// Bangladesh, padded: used to drop search results from other countries.
+export const BANGLADESH_BOUNDS = { south: 20.5, west: 88.0, north: 26.7, east: 92.7 };
+
+export function inBangladesh(p: LatLng): boolean {
+  return p.lat >= BANGLADESH_BOUNDS.south && p.lat <= BANGLADESH_BOUNDS.north && p.lng >= BANGLADESH_BOUNDS.west && p.lng <= BANGLADESH_BOUNDS.east;
+}
+
 export function clampToDhaka(p: LatLng): LatLng {
   return {
     lat: Math.min(DHAKA_BOUNDS.north, Math.max(DHAKA_BOUNDS.south, p.lat)),

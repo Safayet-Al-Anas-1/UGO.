@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { Image } from "expo-image";
-import { colors, radius, shadow, spacing } from "@/constants/theme";
+import { colors, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import type { ReactionType } from "@/lib/types";
 
@@ -33,6 +33,7 @@ export function countByType(likes: { type?: ReactionType | null }[]): ReactionCo
 }
 
 export function ReactionSummary({ counts, size = 14 }: { counts: ReactionCount[]; size?: number }) {
+  const styles = useThemedStyles(makeStyles);
   if (counts.length === 0) return null;
   return (
     <View style={styles.summary}>
@@ -54,6 +55,7 @@ type PickerProps = {
 };
 
 export function ReactionPicker({ open, selected, onPick, compact = false }: PickerProps) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   if (!open) return null;
   return (
@@ -73,7 +75,7 @@ export function ReactionPicker({ open, selected, onPick, compact = false }: Pick
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   summary: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" },
   summaryItem: { flexDirection: "row", alignItems: "center", gap: 3 },
   summaryCount: { fontSize: 13, fontWeight: "700", color: colors.textMuted },

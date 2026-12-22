@@ -6,6 +6,8 @@
 --   id-cards                → PRIVATE. Only the owner and admins can read.
 --                             Never shown on profiles or in feeds, and the app
 --                             deletes the objects after approval / 30 days.
+--   student-ids             → PRIVATE. The new onboarding uploads front.jpg and
+--                             back.jpg here; same owner/admin rules as id-cards.
 -- The `selfies` bucket from the removed face step is dropped.
 
 insert into storage.buckets (id, name, public)
@@ -14,6 +16,7 @@ values
   ('posts', 'posts', true),
   ('moments', 'moments', true),
   ('id-cards', 'id-cards', false),
+  ('student-ids', 'student-ids', false),
   ('chat', 'chat', true)
 on conflict (id) do update set public = excluded.public;
 
@@ -75,5 +78,45 @@ create policy "id-cards delete own"
   on storage.objects for delete to authenticated
   using (
     bucket_id = 'id-cards'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- The new onboarding flow's private student-ID photos.
+drop policy if exists "student-ids insert own" on storage.objects;
+create policy "student-ids insert own"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'student-ids'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "student-ids update own" on storage.objects;
+create policy "student-ids update own"
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'student-ids'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'student-ids'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "student-ids select own or admin" on storage.objects;
+create policy "student-ids select own or admin"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'student-ids'
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or public.is_admin()
+    )
+  );
+
+drop policy if exists "student-ids delete own" on storage.objects;
+create policy "student-ids delete own"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'student-ids'
     and (storage.foldername(name))[1] = auth.uid()::text
   );

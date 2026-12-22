@@ -1,8 +1,8 @@
 import React, { useEffect, useId } from "react";
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { useIsFocused } from "expo-router";
-import { colors } from "@/constants/theme";
+import { colors, useThemedStyles } from "@/constants/theme";
 import { useVideoStore } from "@/stores/videoStore";
 import { MomentVideo } from "./MomentVideo";
 
@@ -24,6 +24,7 @@ export function VideoThumb({
   /** False when the card is scrolled out of view in a feed. */
   visible?: boolean;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const playerId = useId();
   const activeId = useVideoStore((s) => s.activeId);
   const setActive = useVideoStore((s) => s.setActive);
@@ -48,7 +49,7 @@ export function VideoThumb({
           accessibilityRole="button"
           accessibilityLabel="Pause video"
         >
-          <Ionicons name="pause" size={16} color={colors.white} />
+          <Icon name="pause" size={16} color={colors.white} />
         </Pressable>
       </View>
     );
@@ -61,12 +62,12 @@ export function VideoThumb({
       accessibilityRole="button"
       accessibilityLabel="Play video"
     >
-      <Ionicons name="play-circle" size={iconSize} color={colors.white} />
+      <Icon name="play-circle" size={iconSize} color={colors.white} />
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   tile: { alignItems: "center", justifyContent: "center", backgroundColor: colors.navy, overflow: "hidden" },
   pauseBtn: {
     position: "absolute", left: 8, bottom: 8, width: 28, height: 28, borderRadius: 14,

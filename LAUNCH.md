@@ -92,18 +92,42 @@ eas login            # your expo.dev account
    ```
    EXPO_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
    EXPO_PUBLIC_SUPABASE_ANON_KEY=<the anon public key>
-   EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=<optional, for place search>
    ```
+
+   Map, place-search and routing keys do **not** go here. They are Edge Function
+   secrets, set in step 4b.
 
    Both Supabase values are on **Project Settings → API**. The *anon* key is
    public by design (it is protected by the database rules in `supabase/`).
    **Never** put the `service_role` key in the app.
 
-3. Run the database setup once, in the Supabase **SQL Editor**, in this order:
+3. **Database schema — read Part 5 before running anything.** The SQL files in
+   `supabase/` are an early draft of the server and do **not** yet match the
+   tables the screens use (`lib/types.ts`). Running them is a starting point for
+   a developer, not a finished backend:
 
-   - `supabase/migrations/0001_init.sql` … `0009_chat_video.sql` (numbered order)
-   - `supabase/storage.sql` (buckets + file permissions)
-   - `supabase/seed.sql` (optional sample data)
+   - `supabase/storage.sql` — safe to run now (file buckets + permissions).
+   - `supabase/migrations/*.sql` — schema drafts, numbered order.
+   - `supabase/seed.sql` — optional sample data.
+
+   Only the sign-in screens read the real database today
+   (`profiles`, used by `lib/profile.ts` and onboarding).
+
+4b. **Map services (optional but recommended).** The app calls two Edge Functions
+   instead of shipping provider keys:
+
+   ```bash
+   npx supabase secrets set GOOGLE_MAPS_API_KEY="$(grep -E '^GOOGLE_MAPS_API_KEY=' .env | cut -d= -f2-)"
+   npx supabase secrets set ORS_API_KEY="$(grep -E '^ORS_API_KEY=' .env | cut -d= -f2-)"
+   npx supabase functions deploy geocode
+   npx supabase functions deploy route
+   ```
+
+   `GOOGLE_MAPS_API_KEY` improves destination search (Places API New);
+   `ORS_API_KEY` gives real road distance and time (OpenRouteService). Both are
+   optional — without them search uses OpenStreetMap and distance uses the local
+   estimate. The functions need `0010_rate_limits.sql`, which `supabase db push`
+   applies in step 3.
 
 4. Sign-in emails: follow `SETUP.md` (6-digit code, email templates, Brevo SMTP).
 
@@ -241,6 +265,41 @@ a developer, guided by this repo):
    backend disappears and the build is a real one.
 
 Until step 1–6 are done, do **not** advertise a real multi-user launch.
+
+---
+
+## Part 5b — Hosting the web app
+
+The web version is a folder of static files, so no server or database is needed
+to *serve* it. Two config files are already in the repo:
+
+- **`netlify.toml`** — build command, `dist` publish folder, SPA redirect,
+  long-lived cache for the hashed bundles, and basic security headers.
+- **`vercel.json`** — the same build and rewrite for Vercel.
+
+### Netlify (easiest)
+
+1. Push the repo to GitHub (see Part 6 of `README.md`).
+2. netlify.com → **Add new site → Import an existing project** → pick the repo.
+3. Netlify reads `netlify.toml`; leave the build settings as they are.
+4. **Site settings → Environment variables** → add `EXPO_PUBLIC_SUPABASE_URL`,
+   `EXPO_PUBLIC_SUPABASE_ANON_KEY` (and the Maps key if used), then **Deploy**.
+5. **Domain management** → add your domain, follow the DNS instructions, and
+   wait for the free HTTPS certificate.
+
+Anything you change in `.env` locally must also be added there — the values are
+baked into the JavaScript at build time.
+
+### Vercel
+
+Import the repo, keep the detected settings (`vercel.json` supplies the build
+command and `dist`), add the same environment variables, deploy.
+
+### Any other host
+
+Run `npm run export:web` and upload the `dist` folder. The host must return
+`index.html` for unknown paths (that is the rewrite rule above), otherwise
+refreshing a chat URL shows a 404.
 
 ---
 

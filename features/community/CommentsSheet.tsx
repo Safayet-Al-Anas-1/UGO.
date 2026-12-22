@@ -5,9 +5,9 @@ import {
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
-import { colors, radius, spacing, shadow } from "@/constants/theme";
+import { colors, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { displayName, type Post, type PostComment, type ReactionType } from "@/lib/types";
@@ -25,6 +25,7 @@ type Props = {
 };
 
 export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -123,7 +124,7 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
                 {myType ? (
                   <ReactionIcon type={myType} size={14} />
                 ) : (
-                  <Ionicons name="heart-outline" size={14} color={colors.textMuted} />
+                  <Icon name="heart-outline" size={14} color={colors.textMuted} />
                 )}
                 <Text style={[styles.commentActionText, myType && { color: colors.primary }]}>
                   {myType ? t(`community.reactions.${myType}`) : t("community.like")}
@@ -164,7 +165,7 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
                 {postComments.length > 0 ? ` · ${postComments.length}` : ""}
               </Text>
               <Pressable onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel={t("common.close")}>
-                <Ionicons name="close" size={24} color={colors.white} />
+                <Icon name="close" size={24} color={colors.white} />
               </Pressable>
             </View>
 
@@ -209,12 +210,12 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
             <View style={styles.footer}>
               {replyTarget ? (
                 <View style={styles.replyBar}>
-                  <Ionicons name="return-down-forward" size={14} color={colors.primary} />
+                  <Icon name="return-down-forward" size={14} color={colors.primary} />
                   <Text style={styles.replyBarText} numberOfLines={1}>
                     {t("community.replyingTo", { name: displayName(profileById(profiles, replyTarget.user_id)) })}
                   </Text>
                   <Pressable onPress={() => setReplyTo(null)} accessibilityRole="button" accessibilityLabel={t("common.cancel")}>
-                    <Ionicons name="close" size={16} color={colors.primary} />
+                    <Icon name="close" size={16} color={colors.primary} />
                   </Pressable>
                 </View>
               ) : null}
@@ -236,7 +237,7 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
                   accessibilityRole="button"
                   accessibilityLabel={t("chat.send")}
                 >
-                  <Ionicons name="send" size={20} color={colors.primary} />
+                  <Icon name="send" size={20} color={colors.primary} />
                 </Pressable>
               </View>
             </View>
@@ -247,7 +248,7 @@ export function CommentsSheet({ post, visible, onClose, onOpenPhoto }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   scrim: { flex: 1, backgroundColor: "rgba(4,8,16,0.55)", justifyContent: "flex-end" },
   backdrop: { flex: 1 },
   sheetWrap: { height: "94%", width: "100%" },
@@ -257,7 +258,7 @@ const styles = StyleSheet.create({
   },
   head: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: spacing.lg, height: 56, backgroundColor: colors.primary,
+    paddingHorizontal: spacing.lg, height: 56, backgroundColor: colors.primarySolid,
   },
   title: { fontSize: 18, fontWeight: "800", color: colors.white },
   close: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },

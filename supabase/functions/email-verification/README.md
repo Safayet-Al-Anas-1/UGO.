@@ -34,8 +34,8 @@ supabase db push
 
 ```bash
 supabase secrets set RESEND_API_KEY=re_xxxxxxxx
-supabase secrets set VERIFICATION_EMAIL_FROM="Ugo! <no-reply@yourdomain.com>"
-supabase secrets set APP_NAME="Ugo!"
+supabase secrets set VERIFICATION_EMAIL_FROM="ULAB GO! <no-reply@yourdomain.com>"
+supabase secrets set APP_NAME="ULAB GO!"
 ```
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically to the
@@ -64,7 +64,7 @@ is `{ status: "send_failed" }`.
 
 Email content:
 
-> Subject: Your Ugo! verification code
+> Subject: Your ULAB GO! verification code
 >
 > Your verification code is 123456. It expires in 10 minutes. If you did not
 > request this, ignore this email.

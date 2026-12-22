@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="description" content="Campus rides, parcels, chat and community for ULAB students." />
+    <meta name="color-scheme" content="light dark" />
+    <!-- The splash is the login banner's blue gradient in both themes; keep the
+         browser chrome blue until components/SplashGate.tsx swaps it. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#1E56C8" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1E56C8" />
+
+    <!--
+      Pre-paint theme. Runs before anything renders: reads the saved appearance
+      (system = prefers-color-scheme) and marks <html data-theme> so the app and
+      the splash never flash the wrong colour. Mirrored in app/+html.tsx.
+    -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("ugo.theme");
+          var dark =
+            saved === "dark" ||
+            (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var theme = dark ? "dark" : "light";
+          document.documentElement.setAttribute("data-theme", theme);
+          document.documentElement.style.colorScheme = theme;
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
+            meta.setAttribute("content", "#1E56C8");
+          });
+        } catch (error) {
+          document.documentElement.setAttribute("data-theme", "light");
+        }
+      })();
+    </script>
+
+    <!-- PWA: installed from Safari's Share sheet on iPhone, or the browser menu elsewhere. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ULAB GO!" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      /* These styles make the body full-height */
+      html,
+      body {
+        height: 100%;
+      }
+      /* These styles disable body scrolling if you are using <ScrollView> */
+      body {
+        overflow: hidden;
+      }
+      /* These styles make the root element full-height */
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+
+    <!--
+      Boot + splash, the web twin of components/SplashScreen.tsx: the login
+      banner's blue gradient (#123C95 → #1E56C8 → #3BA5DB, from gradients.hero),
+      "ULAB" fixed in the centre, "GO!" sliding out to its right, "!" bouncing,
+      then a hold. Pure CSS — no JavaScript is needed to animate it — and it is
+      removed by components/SplashGate.tsx once the app has loaded.
+    -->
+    <style id="ugo-splash-style">
+      html,
+      body,
+      #root {
+        margin: 0;
+        min-height: 100%;
+        background-color: #1e56c8;
+        background-image: linear-gradient(135deg, #123c95 0%, #1e56c8 55%, #3ba5db 100%);
+      }
+      #ugo-splash {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        margin: 0;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        box-sizing: border-box;
+        z-index: 2147483646;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background-color: #1e56c8;
+        background-image: linear-gradient(135deg, #123c95 0%, #1e56c8 55%, #3ba5db 100%);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        transition: opacity 400ms ease;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      /* ONE lockup: both words are in the flow, so the group is centred as a whole
+         and its final width is reserved before "GO!" starts moving. */
+      #ugo-splash .ugo-pair {
+        display: inline-flex;
+        align-items: baseline;
+        font-size: clamp(26px, 12.5vw, 64px);
+        font-weight: 800;
+        letter-spacing: -1px;
+        line-height: 1.1;
+        white-space: nowrap;
+      }
+      #ugo-splash .ugo-ulab {
+        display: inline-block;
+        position: relative;
+        z-index: 2;
+        color: #f5b921;
+        opacity: 0;
+        transform: scale(0.9);
+        animation: ugo-ulab-in 600ms ease-out forwards;
+      }
+      #ugo-splash .ugo-go {
+        display: inline-block;
+        position: relative;
+        z-index: 1;
+        margin-left: 0.18em;
+        color: #3ba5db;
+        white-space: nowrap;
+        opacity: 0;
+        transform: translateX(-1.9em);
+        animation: ugo-go-out 700ms cubic-bezier(0.22, 0.7, 0.25, 1) 600ms forwards;
+      }
+      #ugo-splash .ugo-bang {
+        display: inline-block;
+        animation: ugo-bang 525ms ease-in-out 915ms;
+      }
+      @keyframes ugo-ulab-in {
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes ugo-go-out {
+        to {
+          opacity: 1;
+          transform: translateX(0);
+        }
+      }
+      @keyframes ugo-bang {
+        0% {
+          transform: translateY(0);
+        }
+        35% {
+          transform: translateY(-0.16em);
+        }
+        65% {
+          transform: translateY(0);
+        }
+        82% {
+          transform: translateY(-0.05em);
+        }
+        100% {
+          transform: translateY(0);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #ugo-splash .ugo-ulab,
+        #ugo-splash .ugo-go,
+        #ugo-splash .ugo-bang {
+          animation: none;
+          opacity: 1;
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- Pure-CSS splash. Removed by components/SplashGate.tsx when the app is ready. -->
+    <div id="ugo-splash" role="status" aria-label="ULAB GO!">
+      <div class="ugo-pair">
+        <span class="ugo-ulab">ULAB</span>
+        <span class="ugo-go">GO<span class="ugo-bang">!</span></span>
+      </div>
+    </div>
+
+    <!-- Use static rendering with Expo Router to support running without JavaScript. -->
+    <noscript> You need to enable JavaScript to run this app. </noscript>
+    <!-- The root element for your Expo app. -->
+    <div id="root"></div>
+  </body>
+</html>

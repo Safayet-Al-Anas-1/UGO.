@@ -10,6 +10,8 @@ import { extensionOf, videoContentType } from "./mediaUpload";
 export const CHAT_VIDEO_MAX_SECONDS = 60;
 export const CHAT_VIDEO_MAX_BYTES = 25 * 1024 * 1024;
 export const CHAT_VIDEO_BUCKET = "chat";
+/** Chat media is private; chats store a signed URL valid for one year. */
+const CHAT_MEDIA_URL_TTL = 60 * 60 * 24 * 365;
 
 /** 720p at about 1.5 Mbps: roughly 11 MB a minute, so most clips stay small. */
 const TARGET_MAX_EDGE = 720;
@@ -158,7 +160,23 @@ function objectPath(userId: string, conversationId: string, suffix: string): str
   return `${userId}/${conversationId}/${Date.now()}-${random}${suffix}`;
 }
 
+/** Signed URL for a private chat object. */
+async function signedMediaUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from(CHAT_VIDEO_BUCKET)
+    .createSignedUrl(path, CHAT_MEDIA_URL_TTL);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+/** Stop before the network call when the session is gone. */
+async function requireSession(): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error("Not signed in");
+}
+
 async function uploadToSignedUrl(path: string, body: Blob, contentType: string): Promise<string> {
+  await requireSession();
   const signed = await supabase.storage.from(CHAT_VIDEO_BUCKET).createSignedUploadUrl(path);
   if (signed.error) throw signed.error;
   const { error } = await supabase.storage.from(CHAT_VIDEO_BUCKET).uploadToSignedUrl(path, signed.data.token, body, {
@@ -166,7 +184,7 @@ async function uploadToSignedUrl(path: string, body: Blob, contentType: string):
     cacheControl: "3600",
   });
   if (error) throw error;
-  return supabase.storage.from(CHAT_VIDEO_BUCKET).getPublicUrl(path).data.publicUrl;
+  return signedMediaUrl(path);
 }
 
 /**
@@ -209,7 +227,7 @@ async function uploadResumable(args: {
     upload.start();
   });
 
-  return supabase.storage.from(CHAT_VIDEO_BUCKET).getPublicUrl(args.path).data.publicUrl;
+  return signedMediaUrl(args.path);
 }
 
 /** Uploads the clip and returns its public URL (null in demo mode: keep the file). */

@@ -9,7 +9,7 @@
 //   supabase functions deploy email-verification --no-verify-jwt
 // Secrets:
 //   supabase secrets set RESEND_API_KEY=... VERIFICATION_EMAIL_FROM=no-reply@yourdomain.com
-//   supabase secrets set APP_NAME="Ugo!"
+//   supabase secrets set APP_NAME="ULAB GO!"
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected by Supabase.
 
 // deno-lint-ignore-file no-explicit-any
@@ -20,7 +20,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const EMAIL_FROM = Deno.env.get("VERIFICATION_EMAIL_FROM") ?? "no-reply@ugo.app";
-const APP_NAME = Deno.env.get("APP_NAME") ?? "Ugo!";
+const APP_NAME = Deno.env.get("APP_NAME") ?? "ULAB GO!";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",

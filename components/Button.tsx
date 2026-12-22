@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, Text, ActivityIndicator, StyleProp, ViewStyle, StyleSheet } from "react-native";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -14,10 +14,12 @@ interface Props {
 }
 
 const bg: Record<Variant, string> = {
-  primary: colors.primary, secondary: colors.accent, ghost: colors.surfaceAlt, danger: colors.danger,
+  // Filled buttons stay brand blue in both themes.
+  primary: colors.primarySolid, secondary: colors.accent, ghost: colors.surfaceAlt, danger: colors.danger,
 };
 
 export function Button({ title, onPress, variant = "primary", loading, disabled, style }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const lightText = variant === "primary" || variant === "danger";
   return (
     <Pressable
@@ -36,7 +38,7 @@ export function Button({ title, onPress, variant = "primary", loading, disabled,
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   base: { height: 56, borderRadius: radius.lg, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.xl },
   label: { fontSize: 17, fontWeight: "700" },
 });

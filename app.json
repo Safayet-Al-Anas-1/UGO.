@@ -1,59 +1,73 @@
 {
   "expo": {
-    "name": "Ugo!",
+    "name": "ULAB GO!",
     "slug": "ugo",
     "scheme": "ugo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/ugo-icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F4F6FC",
     "assetBundlePatterns": [
       "assets/**/*"
     ],
     "ios": {
       "bundleIdentifier": "bd.edu.ulab.ugo",
       "buildNumber": "1",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "location"
+        ]
+      }
     },
     "android": {
       "package": "bd.edu.ulab.ugo",
       "versionCode": 1,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/ugo-adaptive-icon.png",
-        "backgroundColor": "#0B1220"
+        "backgroundColor": "#1E56C8"
       }
     },
     "web": {
       "bundler": "metro",
       "favicon": "./assets/ugo-favicon.png",
-      "name": "Ugo!",
-      "shortName": "Ugo!",
+      "name": "ULAB GO!",
+      "shortName": "ULAB GO!",
       "description": "Campus rides, parcels, chat and community for ULAB students.",
-      "themeColor": "#1E56C8",
-      "backgroundColor": "#0B1220"
+      "themeColor": "#F4F6FC",
+      "backgroundColor": "#F4F6FC"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "image": "./assets/ugo-splash.png",
-          "imageWidth": 220,
-          "resizeMode": "contain",
-          "backgroundColor": "#0B1220"
+          "backgroundColor": "#1E56C8",
+          "dark": {
+            "backgroundColor": "#1E56C8"
+          }
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Ugo! uses the camera for video calls and to photograph your student ID card."
+          "cameraPermission": "ULAB GO! uses the camera for video calls and to photograph your student ID card."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Ugo! needs photos for your student ID and profile.",
-          "cameraPermission": "Ugo! uses the camera to photograph your student ID card."
+          "photosPermission": "ULAB GO! needs photos for your student ID and profile.",
+          "cameraPermission": "ULAB GO! uses the camera to photograph your student ID card."
         }
       ],
       "expo-localization",
@@ -62,21 +76,26 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Ugo! needs access to save photos you choose to your gallery.",
-          "savePhotosPermission": "Ugo! saves photos you tap Save on to your gallery.",
+          "photosPermission": "ULAB GO! needs access to save photos you choose to your gallery.",
+          "savePhotosPermission": "ULAB GO! saves photos you tap Save on to your gallery.",
           "isAccessMediaLocationEnabled": false
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Ugo! uses your location to show nearby rides and to set your pickup point."
+          "locationWhenInUsePermission": "ULAB GO! uses your location to show nearby rides and to set your pickup point.",
+          "locationAlwaysAndWhenInUsePermission": "During a ride, ULAB GO! shares your live location with the other person on that ride only. It stops when the ride ends.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       "expo-status-bar",
       "expo-image",
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "expo-secure-store"
     ],
     "experiments": {
       "tsconfigPaths": true

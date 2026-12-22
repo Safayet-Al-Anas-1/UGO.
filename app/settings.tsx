@@ -1,12 +1,13 @@
 import React from "react";
-import { View, Text, StyleSheet, ScrollView, Switch, Pressable } from "react-native";
+import { Alert, View, Text, StyleSheet, ScrollView, Switch, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/Button";
 import { Avatar } from "@/components/Avatar";
-import { Card, IconButton } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { Card, Chip, IconButton } from "@/components/ui";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
+import { PROJECT_DISCLAIMER } from "@/config/branding";
 import { useT } from "@/i18n";
 import { useLocaleStore } from "@/i18n";
 import { backend } from "@/lib/backend";
@@ -17,9 +18,11 @@ import { useAuthStore } from "@/stores/authStore";
 import { useOnboardingStore } from "@/stores/onboardingStore";
 import { useDataStore, profileById } from "@/stores/dataStore";
 import { useLocationStore } from "@/stores/locationStore";
+import { useThemeStore } from "@/stores/themeStore";
 import { toast } from "@/stores/toastStore";
 
 export default function Settings() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -33,6 +36,8 @@ export default function Settings() {
     .filter((p): p is NonNullable<typeof p> => !!p);
   const reset = useOnboardingStore((s) => s.reset);
   const { lang, setLang } = useLocaleStore();
+  const themeMode = useThemeStore((s) => s.mode);
+  const setThemeMode = useThemeStore((s) => s.setMode);
   const tracking = useLocationStore((s) => s.tracking);
   const permission = useLocationStore((s) => s.permission);
   const coords = useLocationStore((s) => s.coords);
@@ -48,6 +53,21 @@ export default function Settings() {
     reset();
     await supabase.auth.signOut();
     router.replace("/(auth)/login");
+  }
+
+  /** "Log out of all devices": ends this session and every other one. */
+  async function logoutEverywhere() {
+    reset();
+    const { error } = await supabase.auth.signOut({ scope: "global" });
+    if (error) toast(t("settings.logoutAllFailed"), "info");
+    router.replace("/(auth)/login");
+  }
+
+  function confirmLogoutEverywhere() {
+    Alert.alert(t("settings.logoutAll"), t("settings.logoutAllConfirm"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("settings.logoutAll"), style: "destructive", onPress: () => void logoutEverywhere() },
+    ]);
   }
 
   async function unblock(userId: string) {
@@ -66,12 +86,12 @@ export default function Settings() {
       <ScrollView contentContainerStyle={styles.body}>
         {me?.is_admin ? (
           <Pressable style={styles.adminRow} onPress={() => router.push("/admin")} accessibilityRole="button" accessibilityLabel={t("admin.title")}>
-            <View style={styles.adminIcon}><Ionicons name="shield-checkmark" size={20} color={colors.white} /></View>
+            <View style={styles.adminIcon}><Icon name="shield-checkmark" size={20} color={colors.white} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.settingLabel}>{t("admin.title")}</Text>
               <Text style={styles.settingHint}>{t("admin.subtitle")}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.primary} />
+            <Icon name="chevron-forward" size={20} color={colors.primary} />
           </Pressable>
         ) : null}
 
@@ -84,20 +104,25 @@ export default function Settings() {
               <Text style={styles.settingHint} numberOfLines={1}>{me?.email || t("profile.bioFallback")}</Text>
             </View>
           </View>
+          <Pressable style={styles.settingRow} onPress={() => router.push("/emergency-contact")} accessibilityRole="button">
+            <Icon name="medkit-outline" size={20} color={colors.danger} />
+            <Text style={[styles.settingLabel, { flex: 1 }]}>{t("settings.emergencyContact")}</Text>
+            <Icon name="chevron-forward" size={18} color={colors.textMuted} />
+          </Pressable>
           <Pressable style={styles.settingRow} onPress={() => router.push("/edit-profile")} accessibilityRole="button">
-            <Ionicons name="person-outline" size={20} color={colors.primary} />
+            <Icon name="person-outline" size={20} color={colors.primary} />
             <Text style={[styles.settingLabel, { flex: 1 }]}>{t("profile.editProfile")}</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            <Icon name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
           <Pressable style={styles.settingRow} onPress={() => router.push({ pathname: "/profile", params: { tab: "money" } })} accessibilityRole="button">
-            <Ionicons name="wallet-outline" size={20} color={colors.primary} />
+            <Icon name="wallet-outline" size={20} color={colors.primary} />
             <Text style={[styles.settingLabel, { flex: 1 }]}>{t("profile.paymentHistory")}</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            <Icon name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
           <Pressable style={styles.settingRow} onPress={() => router.push("/delete-account")} accessibilityRole="button">
-            <Ionicons name="trash-outline" size={20} color={colors.danger} />
+            <Icon name="trash-outline" size={20} color={colors.danger} />
             <Text style={[styles.settingLabel, { flex: 1, color: colors.danger }]}>{t("settings.deleteAccount")}</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            <Icon name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
           <Text style={styles.settingHint}>{t("settings.accountHint")}</Text>
         </Card>
@@ -166,10 +191,25 @@ export default function Settings() {
           </View>
           {permission === "denied" ? (
             <View style={styles.locationWarn}>
-              <Ionicons name="warning-outline" size={16} color={colors.danger} />
+              <Icon name="warning-outline" size={16} color={colors.danger} />
               <Text style={styles.locationWarnText}>{t("settings.locationDenied")}</Text>
             </View>
           ) : null}
+        </Card>
+
+        <Card style={{ gap: spacing.md }}>
+          <Text style={styles.cardTitle}>{t("settings.appearance")}</Text>
+          <View style={styles.langRow}>
+            {(["system", "light", "dark"] as const).map((mode) => (
+              <Chip
+                key={mode}
+                label={t(`settings.theme_${mode}`)}
+                active={themeMode === mode}
+                onPress={() => setThemeMode(mode)}
+              />
+            ))}
+          </View>
+          <Text style={styles.settingHint}>{t("settings.appearanceHint")}</Text>
         </Card>
 
         <Card style={{ gap: spacing.md }}>
@@ -181,24 +221,30 @@ export default function Settings() {
         </Card>
 
         <View style={styles.privacy}>
-          <Ionicons name="lock-closed-outline" size={20} color={colors.primary} />
+          <Icon name="lock-closed-outline" size={20} color={colors.primary} />
           <Text style={styles.privacyText}>{t("settings.privacy")}</Text>
         </View>
 
         <Text style={styles.about}>{t("settings.about")}</Text>
+        {PROJECT_DISCLAIMER ? <Text style={styles.about}>{PROJECT_DISCLAIMER}</Text> : null}
         <Button title={t("settings.logout")} variant="ghost" onPress={() => void logout()} />
+        <Button
+          title={t("settings.logoutAll")}
+          variant="ghost"
+          onPress={confirmLogoutEverywhere}
+        />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { fontSize: 18, fontWeight: "800", color: colors.text },
   body: { padding: spacing.lg, gap: spacing.md },
   adminRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.primarySoft, borderRadius: radius.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.primary },
-  adminIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  adminIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center" },
   cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
   settingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.xs },
   accountHead: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingBottom: spacing.xs },

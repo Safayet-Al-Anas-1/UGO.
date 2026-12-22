@@ -10,11 +10,11 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Chip, EmptyState, IconButton } from "@/components/ui";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { DHAKA_CENTER } from "@/lib/dhaka";
@@ -22,7 +22,7 @@ import { MIN_PEOPLE_QUERY, searchPeople } from "@/lib/people";
 import { formatPhone } from "@/lib/phone";
 import {
   autocompletePlaces,
-  isGooglePlacesConfigured,
+  isRemotePlaceSearch,
   resolvePlace,
   type PlaceDetails,
   type PlaceSuggestion,
@@ -35,12 +35,13 @@ import { toast } from "@/stores/toastStore";
 
 type Tab = "people" | "places";
 type PeopleResult = { term: string; rows: Profile[]; error: string | null };
-type PlaceResult = { term: string; rows: PlaceSuggestion[] };
+type PlaceResult = { term: string; rows: PlaceSuggestion[]; limited: number | null };
 
 const DEBOUNCE_MS = 300;
 const MIN_PLACE_QUERY = 2;
 
 export default function SearchScreen() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -72,17 +73,21 @@ export default function SearchScreen() {
 
   useEffect(() => {
     if (tab !== "places" || term.length < MIN_PLACE_QUERY) return;
+    // Each keystroke cancels the previous request, so a slow answer for "mir"
+    // can never overwrite the rows for "mirpur".
+    const controller = new AbortController();
     let active = true;
-    autocompletePlaces(term, DHAKA_CENTER)
-      .then((rows) => { if (active) setPlaceResult({ term, rows }); })
-      .catch(() => { if (active) setPlaceResult({ term, rows: [] }); });
-    return () => { active = false; };
+    autocompletePlaces(term, DHAKA_CENTER, controller.signal)
+      .then((outcome) => { if (active) setPlaceResult({ term, rows: outcome.rows, limited: outcome.limited }); })
+      .catch(() => { if (active) setPlaceResult({ term, rows: [], limited: null }); });
+    return () => { active = false; controller.abort(); };
   }, [term, tab]);
 
   const people = (peopleResult?.term === term ? peopleResult.rows : []).filter((p) => !hidden.has(p.id));
   const peopleLoading = tab === "people" && term.length >= MIN_PEOPLE_QUERY && peopleResult?.term !== term;
   const peopleError = peopleResult?.term === term ? peopleResult.error : null;
   const places = placeResult?.term === term ? placeResult.rows : [];
+  const placesLimited = placeResult?.term === term ? placeResult.limited : null;
   const placesLoading = tab === "places" && term.length >= MIN_PLACE_QUERY && placeResult?.term !== term;
   const tooShort = term.length < (tab === "people" ? MIN_PEOPLE_QUERY : MIN_PLACE_QUERY);
 
@@ -130,7 +135,7 @@ export default function SearchScreen() {
       </View>
 
       <View style={styles.searchBox}>
-        <Ionicons name="search" size={19} color={colors.textMuted} />
+        <Icon name="search" size={19} color={colors.textMuted} />
         <TextInput
           value={query}
           onChangeText={setQuery}
@@ -145,7 +150,7 @@ export default function SearchScreen() {
         />
         {query.length > 0 ? (
           <Pressable onPress={() => { setQuery(""); setSelected(null); }} accessibilityRole="button" accessibilityLabel={t("common.cancel")}>
-            <Ionicons name="close-circle" size={19} color={colors.textMuted} />
+            <Icon name="close-circle" size={19} color={colors.textMuted} />
           </Pressable>
         ) : null}
       </View>
@@ -156,14 +161,18 @@ export default function SearchScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        {tab === "places" && !isGooglePlacesConfigured ? (
+        {tab === "places" && !isRemotePlaceSearch ? (
           <Text style={styles.notice}>{t("search.placesFallback")}</Text>
+        ) : null}
+
+        {tab === "places" && placesLimited ? (
+          <Text style={styles.error}>{t("search.placesLimited", { seconds: placesLimited })}</Text>
         ) : null}
 
         {tab === "places" && selected ? (
           <View style={styles.selectedCard}>
             <View style={styles.selectedHead}>
-              <Ionicons name="location" size={18} color={colors.primary} />
+              <Icon name="location" size={18} color={colors.primary} />
               <Text style={styles.selectedName} numberOfLines={2}>{selected.name}</Text>
             </View>
             <Text style={styles.meta}>{selected.address}</Text>
@@ -210,7 +219,7 @@ export default function SearchScreen() {
                       {profile.phone ? ` · ${formatPhone(profile.phone)}` : ""}
                     </Text>
                     <Text style={styles.meta} numberOfLines={1}>
-                      {[profile.address, profile.email].filter(Boolean).join(" · ")}
+                      {profile.email}
                     </Text>
                   </View>
                   {chatBusy === profile.id ? (
@@ -222,7 +231,7 @@ export default function SearchScreen() {
                       accessibilityLabel={t("profile.message")}
                       hitSlop={8}
                     >
-                      <Ionicons name="chatbubble-outline" size={20} color={colors.textMuted} />
+                      <Icon name="chatbubble-outline" size={20} color={colors.textMuted} />
                     </Pressable>
                   )}
                 </Pressable>
@@ -246,7 +255,7 @@ export default function SearchScreen() {
                 accessibilityLabel={place.primary}
               >
                 <View style={styles.pin}>
-                  <Ionicons name="location-outline" size={20} color={colors.primary} />
+                  <Icon name="location-outline" size={20} color={colors.primary} />
                 </View>
                 <View style={styles.rowBody}>
                   <Text style={styles.name} numberOfLines={1}>{place.primary}</Text>
@@ -255,7 +264,7 @@ export default function SearchScreen() {
                 {resolvingId === place.id ? (
                   <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
-                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+                  <Icon name="chevron-forward" size={18} color={colors.textMuted} />
                 )}
               </Pressable>
             ))
@@ -266,7 +275,7 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { flex: 1, fontSize: 18, fontWeight: "800", color: colors.text },

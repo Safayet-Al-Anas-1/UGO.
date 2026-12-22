@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, StyleSheet, TextInput, Pressable } from "react-native";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 
 interface Props {
   value: string;
@@ -27,9 +27,16 @@ export function CodeInput({
   onComplete,
   accessibilityLabel,
 }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
   const completedRef = useRef<string>("");
+
+  // When the parent clears the code (a failed attempt), allow the same digits
+  // to auto-submit again without requiring a backspace first.
+  useEffect(() => {
+    if (value.length < length) completedRef.current = "";
+  }, [value, length]);
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -87,7 +94,7 @@ export function CodeInput({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   wrap: { position: "relative" },
   row: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
   box: {
@@ -96,7 +103,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.border,
     borderRadius: radius.md,
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     alignItems: "center",
     justifyContent: "center",
   },

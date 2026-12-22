@@ -3,12 +3,12 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/ui";
 import { Input } from "@/components/Input";
-import { colors, radius, spacing, typography } from "@/constants/theme";
+import { colors, radius, spacing, typography, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
@@ -16,6 +16,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/stores/toastStore";
 
 export default function EditProfile() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const { profile, setProfile } = useAuthStore();
@@ -66,7 +67,7 @@ export default function EditProfile() {
         <View style={styles.photoWrap}>
           <Avatar profile={profile} uri={avatarPath} size={96} />
           <Pressable style={styles.photoBtn} onPress={() => void pickPhoto()} accessibilityRole="button">
-            <Ionicons name="camera" size={16} color={colors.primary} />
+            <Icon name="camera" size={16} color={colors.primary} />
             <Text style={styles.photoText}>{t("profile.changePhoto")}</Text>
           </Pressable>
         </View>
@@ -87,7 +88,7 @@ export default function EditProfile() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { fontSize: 18, fontWeight: "800", color: colors.text },

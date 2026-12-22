@@ -3,15 +3,16 @@ import { View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet, Alert,
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/ui";
 import { DhakaMap } from "./DhakaMap";
 import { LocationPicker } from "./LocationPicker";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
-import { estimateRoute, searchPlaces, formatBdt, DHAKA_CENTER, type LatLng, type Place } from "@/lib/dhaka";
+import { searchPlaces, formatBdt, DHAKA_CENTER, type LatLng, type Place } from "@/lib/dhaka";
+import { loadRoute, localRoute, type RouteEstimate } from "@/lib/route";
 import { bikeFare, carFare, parcelFare, platformChargeFor, PRICING } from "@/config/pricing";
 import type { ServiceType, ParcelDetails } from "@/lib/types";
 import { useAuthStore } from "@/stores/authStore";
@@ -27,6 +28,7 @@ type Props = {
 };
 
 export function BookingSheet({ visible, onClose, userLocation, initialService = "car", initialDestination = null }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -73,7 +75,31 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   }
 
   const suggestions = useMemo(() => searchPlaces(destQuery), [destQuery]);
-  const routeInfo = useMemo(() => (destination ? estimateRoute(pickup, destination) : null), [pickup, destination]);
+
+  // The fare is priced instantly from the local estimate, then upgraded with the
+  // real road route from the `route` Edge Function (OpenRouteService when the key
+  // is configured server-side). If the call fails, the estimate stays.
+  const pickupKey = `${pickup.lat.toFixed(5)},${pickup.lng.toFixed(5)}`;
+  const destinationKey = destination ? `${destination.lat.toFixed(5)},${destination.lng.toFixed(5)}` : "";
+  const routeKey = `${pickupKey}|${destinationKey}`;
+  const [serverRoute, setServerRoute] = useState<{ key: string; value: RouteEstimate } | null>(null);
+
+  useEffect(() => {
+    if (!destination) {
+      setServerRoute(null);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    void loadRoute(pickup, destination, controller.signal).then((value) => {
+      if (active && value) setServerRoute({ key: routeKey, value });
+    });
+    return () => { active = false; controller.abort(); };
+  }, [routeKey]);
+
+  const routeInfo = destination
+    ? (serverRoute?.key === routeKey ? serverRoute.value : localRoute(pickup, destination))
+    : null;
   const fare = useMemo(() => {
     if (!routeInfo) return 0;
     if (service === "bike") return bikeFare(routeInfo.distanceKm);
@@ -152,7 +178,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
           <View style={styles.handle} />
           <View style={styles.head}>
             <Text style={styles.title}>{service === "parcel" ? t("ride.sendParcel") : t("ride.requestRide")}</Text>
-            <Pressable onPress={onClose} accessibilityLabel={t("common.close")} style={styles.close}><Ionicons name="close" size={24} color={colors.textMuted} /></Pressable>
+            <Pressable onPress={onClose} accessibilityLabel={t("common.close")} style={styles.close}><Icon name="close" size={24} color={colors.textMuted} /></Pressable>
           </View>
 
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -190,7 +216,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
               userAccuracy={gpsAccuracy}
               pickup={pickup}
               destination={destination}
-              route={destination ? [pickup, destination] : undefined}
+              route={destination ? routeInfo?.path ?? [pickup, destination] : undefined}
               centerOverride={pickup}
               showControls={false}
             />
@@ -204,14 +230,14 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
               <View style={styles.pickupRow}>
                 <Text style={styles.pickupValue} numberOfLines={1}>{pickupLabel}</Text>
                 <Pressable onPress={() => setPicker("pickup")} style={styles.miniBtn} accessibilityRole="button">
-                  <Ionicons name="map-outline" size={16} color={colors.primary} />
+                  <Icon name="map-outline" size={16} color={colors.primary} />
                   <Text style={styles.miniBtnText}>{t("ride.change")}</Text>
                 </Pressable>
               </View>
               <Text style={styles.coords}>{pickup.lat.toFixed(6)}, {pickup.lng.toFixed(6)}</Text>
               <View style={styles.pickupActions}>
                 <Pressable onPress={() => void pickGpsLocation()} style={styles.useCurrent}>
-                  <Ionicons name="locate" size={15} color={colors.primary} />
+                  <Icon name="locate" size={15} color={colors.primary} />
                   <Text style={styles.useCurrentText}>{t("ride.useMyLocation")}</Text>
                 </Pressable>
               </View>
@@ -220,10 +246,10 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
             {/* Destination autocomplete */}
             <View style={styles.field}>
               <View style={styles.fieldLabelRow}>
-                <View style={[styles.marker, { backgroundColor: colors.primary }]}><Text style={styles.markerText}>B</Text></View>
+                <View style={[styles.marker, { backgroundColor: colors.primarySolid }]}><Text style={styles.markerText}>B</Text></View>
                 <Text style={styles.fieldLabel}>{t("ride.destination")}</Text>
                 <Pressable onPress={() => setPicker("destination")} style={[styles.miniBtn, { marginLeft: "auto" }]} accessibilityRole="button">
-                  <Ionicons name="map-outline" size={16} color={colors.primary} />
+                  <Icon name="map-outline" size={16} color={colors.primary} />
                   <Text style={styles.miniBtnText}>{t("ride.pickOnMap")}</Text>
                 </Pressable>
               </View>
@@ -239,7 +265,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
                 <View style={styles.suggestions}>
                   {suggestions.map((p) => (
                     <Pressable key={p.id} style={styles.suggestion} onPress={() => chooseDestination(p)}>
-                      <Ionicons name="location-outline" size={18} color={colors.primary} />
+                      <Icon name="location-outline" size={18} color={colors.primary} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.suggestionName}>{p.name}</Text>
                         <Text style={styles.suggestionArea}>{p.area}, Dhaka</Text>
@@ -272,7 +298,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
                 <TextInput value={weight} onChangeText={setWeight} placeholder={t("ride.weight")} placeholderTextColor={colors.textMuted} style={styles.input} keyboardType="numeric" />
                 <TextInput value={note} onChangeText={setNote} placeholder={t("ride.note")} placeholderTextColor={colors.textMuted} style={[styles.input, { height: 70 }]} multiline />
                 <Pressable onPress={() => void pickPhoto()} style={styles.photoBtn}>
-                  {photo ? <Image source={{ uri: photo }} style={styles.photoThumb} /> : <Ionicons name="camera-outline" size={22} color={colors.primary} />}
+                  {photo ? <Image source={{ uri: photo }} style={styles.photoThumb} /> : <Icon name="camera-outline" size={22} color={colors.primary} />}
                   <Text style={styles.photoText}>{t("ride.photo")}</Text>
                 </Pressable>
               </View>
@@ -293,35 +319,11 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
 
             {routeInfo && service === "parcel" ? (
               <View style={styles.chargeRow}>
-                <Ionicons name="cube-outline" size={16} color={colors.textMuted} />
+                <Icon name="cube-outline" size={16} color={colors.textMuted} />
                 <Text style={styles.chargeText}>{t("ride.parcelRate", { rate: PRICING.parcelPerKm })}</Text>
               </View>
             ) : null}
 
-            {routeInfo && service !== "parcel" ? (
-              <View style={styles.chargeRow}>
-                <Ionicons name="shield-checkmark-outline" size={16} color={colors.textMuted} />
-                <Text style={styles.chargeText}>{t("ride.serviceChargeByRider", { amount: platformCharge })}</Text>
-              </View>
-            ) : null}
-
-            {routeInfo && service !== "parcel" ? (
-              <View style={styles.chargeSummary}>
-                <Text style={styles.chargeSummaryLabel}>{t("ride.serviceChargeBreakdown")}</Text>
-                <View style={styles.chargeSummaryRow}>
-                  <Text style={styles.chargeSummaryFare}>{t("ride.fare")}</Text>
-                  <Text style={styles.chargeSummaryValue}>{formatBdt(fare)}</Text>
-                </View>
-                <View style={styles.chargeSummaryRow}>
-                  <Text style={styles.chargeSummaryFare}>{t("ride.serviceCharge")}</Text>
-                  <Text style={[styles.chargeSummaryValue, { color: colors.danger }]}>{formatBdt(platformCharge)}</Text>
-                </View>
-                <View style={[styles.chargeSummaryRow, styles.chargeSummaryNet]}>
-                  <Text style={styles.chargeSummaryFare}>{t("ride.netEarnings")}</Text>
-                  <Text style={styles.chargeSummaryNetValue}>{formatBdt(Math.max(0, fare - platformCharge))}</Text>
-                </View>
-              </View>
-            ) : null}
           </ScrollView>
 
           <View style={styles.footer}>
@@ -364,7 +366,7 @@ export function BookingSheet({ visible, onClose, userLocation, initialService = 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   scrim: { flex: 1, backgroundColor: colors.scrim, justifyContent: "flex-end" },
   sheet: { backgroundColor: colors.background, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, maxHeight: "92%", paddingBottom: Platform.OS === "ios" ? 20 : 0 },
   handle: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: colors.borderStrong, marginTop: spacing.sm },

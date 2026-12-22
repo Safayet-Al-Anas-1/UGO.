@@ -53,7 +53,6 @@ function tokenTier(profile: Profile, token: string): number | null {
   const local = email.split("@")[0] ?? "";
   const roll = (profile.university_id ?? "").toLowerCase();
   const phone = bdLocalPhone(profile.phone ?? "");
-  const address = (profile.address ?? "").toLowerCase();
 
   const typedPhone = bdLocalPhone(token);
   if (typedPhone.length >= 10 && phone === typedPhone) return 0;
@@ -64,10 +63,9 @@ function tokenTier(profile: Profile, token: string): number | null {
   if (full.startsWith(token)) return 1;
   if (first.startsWith(token) || middle.startsWith(token) || last.startsWith(token)) return 1;
   if (email.startsWith(token) || local.startsWith(token)) return 1.2;
-  if (address.split(/[\s,]+/).some((word) => word.startsWith(token))) return 2.5;
 
   // One or two letters should only suggest names/emails that start with them,
-  // not every address that happens to contain the letter.
+  // not every email that happens to contain the letter.
   if (token.length <= 2) return null;
 
   if (full.includes(token)) return 2;
@@ -80,12 +78,11 @@ function tokenTier(profile: Profile, token: string): number | null {
   const emailDistance = fuzzyTier(email, token) ?? fuzzyTier(local, token);
   if (emailDistance !== null) return 3.5 + emailDistance * 0.1;
 
-  if (address.includes(token)) return 4;
   if (phone && phone.includes(token)) return 4;
   return null;
 }
 
-/** Multi-token AND match; every word must land on the name, email, roll, phone or address. */
+/** Multi-token AND match; every word must land on the name, email, roll or phone. */
 export function scorePerson(profile: Profile, query: string): number | null {
   const list = terms(query);
   if (list.length === 0) return null;

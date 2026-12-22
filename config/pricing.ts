@@ -31,7 +31,7 @@ export function parcelFare(distanceKm: number, cfg: PricingConfig = PRICING): nu
   return floorTo(distanceKm * cfg.parcelPerKm, cfg.roundTo);
 }
 
-/** Ugo's own charge on a completed ride, billed to the passenger (the rider/acceptor). */
+/** ULAB GO!'s own charge on a completed ride, billed to the passenger (the rider/acceptor). */
 export function platformChargeFor(fare: number, cfg: PricingConfig = PRICING): number {
   if (fare < 50) return cfg.platformFee.under50;
   if (fare < 100) return cfg.platformFee.under100;

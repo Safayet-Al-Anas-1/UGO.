@@ -5,11 +5,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/Button";
 import { Chip, IconButton } from "@/components/ui";
 import { MomentVideo } from "@/components/MomentVideo";
-import { colors, radius, spacing, typography } from "@/constants/theme";
+import { colors, radius, spacing, typography, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { compressPhoto, mediaKindOf, uploadMedia } from "@/lib/mediaUpload";
@@ -35,6 +35,7 @@ function describeError(error: unknown): string {
 }
 
 export default function CreateMoment() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const { height: windowHeight } = useWindowDimensions();
@@ -115,11 +116,15 @@ export default function CreateMoment() {
       if (mode !== "text" && picked) {
         const prepared = picked.type === "image" ? await compressPhoto(picked.uri) : picked.uri;
         setProgress(40);
+        // The moments bucket is private: store a signed URL valid long enough
+        // for the 24 hour life of a moment.
         mediaPath = await uploadMedia({
           bucket: "moments",
           folder: actorId,
           kind: picked.type,
           uri: prepared,
+          isPublic: false,
+          signedSeconds: 7 * 24 * 60 * 60,
         });
         setProgress(80);
       }
@@ -200,19 +205,19 @@ export default function CreateMoment() {
                   </>
                 )}
                 <View style={styles.pickedBadge} pointerEvents="none">
-                  <Ionicons name={picked.type === "video" ? "videocam" : "image"} size={14} color={colors.white} />
+                  <Icon name={picked.type === "video" ? "videocam" : "image"} size={14} color={colors.white} />
                   <Text style={styles.pickedBadgeText}>
                     {picked.type === "video" ? t("moments.video") : t("moments.photo")}
                   </Text>
                 </View>
                 <Pressable style={styles.retake} onPress={() => { setPicked(null); setProgress(0); setError(null); }}>
-                  <Ionicons name="refresh" size={18} color={colors.white} />
+                  <Icon name="refresh" size={18} color={colors.white} />
                   <Text style={styles.retakeText}>{t("onboarding.retake")}</Text>
                 </Pressable>
               </View>
             ) : (
               <View style={styles.pickBox}>
-                <Ionicons name="images-outline" size={40} color={colors.primary} />
+                <Icon name="images-outline" size={40} color={colors.primary} />
                 <Text style={styles.pickHint}>{t("moments.photoOrVideoHint")}</Text>
                 <View style={styles.pickButtons}>
                   <Button title={t("moments.gallery")} variant="primary" onPress={() => void pick(false)} style={{ flex: 1 }} />
@@ -279,7 +284,7 @@ export default function CreateMoment() {
             accessibilityRole="button"
             accessibilityLabel={t("moments.lessTime")}
           >
-            <Ionicons name="remove" size={20} color={colors.text} />
+            <Icon name="remove" size={20} color={colors.text} />
           </Pressable>
           <Text style={styles.stepValue}>{hours}h</Text>
           <Pressable
@@ -289,7 +294,7 @@ export default function CreateMoment() {
             accessibilityRole="button"
             accessibilityLabel={t("moments.moreTime")}
           >
-            <Ionicons name="add" size={20} color={colors.text} />
+            <Icon name="add" size={20} color={colors.text} />
           </Pressable>
           <Text style={styles.expiryHint}>{t("moments.expiryHint")}</Text>
         </View>
@@ -316,7 +321,7 @@ export default function CreateMoment() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   body: { padding: spacing.lg, gap: spacing.md },
@@ -343,7 +348,7 @@ const styles = StyleSheet.create({
   expiryHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.sm },
   quickHours: { flexDirection: "row", gap: spacing.xs },
   hourChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, backgroundColor: colors.surfaceAlt },
-  hourChipActive: { backgroundColor: colors.primary },
+  hourChipActive: { backgroundColor: colors.primarySolid },
   hourChipText: { fontSize: 13, fontWeight: "800", color: colors.textMuted },
   hourChipTextActive: { color: colors.white },
   stepperRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },

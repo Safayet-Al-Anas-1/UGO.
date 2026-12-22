@@ -2,22 +2,23 @@ import React, { useMemo, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { DhakaMap, type MemberMarker } from "@/features/ride/DhakaMap";
 import { RequestCard } from "@/features/ride/RequestCard";
 import { BookingSheet } from "@/features/ride/BookingSheet";
 import { useLocation } from "@/features/ride/useLocation";
 import { Avatar, hueFromId } from "@/components/Avatar";
-import { colors, radius, spacing, shadow } from "@/constants/theme";
+import { colors, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { DHAKA_CENTER } from "@/lib/dhaka";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
 import { useAuthStore } from "@/stores/authStore";
 import { useDataStore, openRequests, profileById } from "@/stores/dataStore";
 
-const ACTIVE = ["open", "taken", "on_the_way", "picked_up"];
+const ACTIVE = ["open", "taken", "on_the_way", "in_progress", "picked_up"];
 
 export default function RideShare() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const { height } = useWindowDimensions();
@@ -64,7 +65,7 @@ export default function RideShare() {
           pickup={active?.pickup}
           destination={active?.destination}
           acceptorLocation={active?.acceptor_location}
-          route={active ? [active.pickup, active.destination] : undefined}
+          route={active ? active.route_polyline ?? [active.pickup, active.destination] : undefined}
           centerOverride={centerOverride}
           attributionOffset={64}
           onLocate={() => { void locate().then((p) => { if (p) setCenterOverride(p); }); }}
@@ -84,7 +85,7 @@ export default function RideShare() {
               <Text style={styles.activeTitle}>{t(`status.${active.status}`)}</Text>
               <Text style={styles.activeSub} numberOfLines={1}>{active.pickup_label} → {active.destination_label}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={22} color={colors.primary} />
+            <Icon name="chevron-forward" size={22} color={colors.primary} />
           </Pressable>
         ) : null}
 
@@ -94,7 +95,7 @@ export default function RideShare() {
           accessibilityRole="button"
           accessibilityLabel={t("ride.requestRide")}
         >
-          <Ionicons name="add" size={24} color={colors.navy} />
+          <Icon name="add" size={24} color={colors.navy} />
           <Text style={styles.fabText}>{t("ride.requestRide")}</Text>
         </Pressable>
 
@@ -103,7 +104,7 @@ export default function RideShare() {
             <View style={styles.handleBar} />
             <View style={styles.panelHead}>
               <Text style={styles.panelTitle}>{t("home.openRequests")} · {open.length}</Text>
-              <Ionicons name={panelOpen ? "chevron-down" : "chevron-up"} size={20} color={colors.textMuted} />
+              <Icon name={panelOpen ? "chevron-down" : "chevron-up"} size={20} color={colors.textMuted} />
             </View>
           </Pressable>
           {panelOpen ? (
@@ -123,7 +124,7 @@ export default function RideShare() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   appbar: { height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { fontSize: 20, fontWeight: "800", color: colors.text },
@@ -132,7 +133,7 @@ const styles = StyleSheet.create({
   nearbyText: { fontSize: 12, fontWeight: "700", color: colors.success },
   blockedBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.dangerSoft, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   blockedText: { flex: 1, fontSize: 12, fontWeight: "600", color: colors.danger, lineHeight: 17 },
-  activeBanner: { position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.white, borderRadius: radius.lg, padding: spacing.md, ...shadow.float },
+  activeBanner: { position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, ...shadow.float },
   activeTitle: { fontSize: 14, fontWeight: "800", color: colors.text },
   activeSub: { fontSize: 12, color: colors.textMuted },
   fab: { position: "absolute", right: 16, bottom: 280, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.accent, paddingHorizontal: spacing.lg, height: 52, borderRadius: radius.full, ...shadow.float },

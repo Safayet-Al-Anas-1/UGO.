@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { Image } from "expo-image";
-import { colors } from "@/constants/theme";
+import { colors, useThemedStyles } from "@/constants/theme";
 import { initials, type Profile } from "@/lib/types";
 
 export function hueFromId(id: string): number {
@@ -25,6 +25,7 @@ export function Avatar({
   ring?: Ring;
   onPress?: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const hue = profile ? hueFromId(profile.id) : 210;
   const src = uri ?? profile?.avatar_path ?? null;
   const border = Math.max(2, Math.round(size * 0.06));
@@ -83,6 +84,6 @@ export function Avatar({
   return wrapped;
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   circle: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
 });

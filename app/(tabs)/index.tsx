@@ -2,9 +2,9 @@ import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { LinearGradient } from "expo-linear-gradient";
-import { Logo } from "@/components/Logo";
+import { AppWordmark } from "@/components/AppWordmark";
 import { Avatar } from "@/components/Avatar";
 import { IconButton, SectionHeader, EmptyState } from "@/components/ui";
 import { MomentsStrip } from "@/features/moments/MomentsStrip";
@@ -12,7 +12,7 @@ import { RequestCard } from "@/features/ride/RequestCard";
 import { BookingSheet } from "@/features/ride/BookingSheet";
 import { useLocation } from "@/features/ride/useLocation";
 import { PostCard } from "@/features/community/PostCard";
-import { colors, gradients, radius, spacing, shadow } from "@/constants/theme";
+import { colors, gradients, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { isDemoMode } from "@/lib/backend";
 import { useAuthStore } from "@/stores/authStore";
@@ -20,6 +20,7 @@ import { useBookingIntent, type BookingIntent } from "@/stores/bookingIntentStor
 import { useDataStore, openRequests, unreadNotificationCount, profileById } from "@/stores/dataStore";
 
 export default function Home() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -59,7 +60,7 @@ export default function Home() {
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.appbar}>
         <View>
-          <Logo size={30} />
+          <AppWordmark size={30} />
           <Text style={styles.tagline}>{t("app.tagline")}</Text>
         </View>
         <View style={styles.appbarRight}>
@@ -71,7 +72,9 @@ export default function Home() {
 
       <ScrollView contentContainerStyle={styles.body} stickyHeaderIndices={[1]}>
         <LinearGradient colors={[...gradients.hero]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-          <Text style={styles.heroTitle}>{t("home.welcome")}{me?.first_name ? `, ${me.first_name}` : ""} 👋</Text>
+          <View style={styles.heroTop}>
+            <Text style={[styles.heroTitle, { flex: 1 }]}>{t("home.welcome")}{me?.first_name ? `, ${me.first_name}` : ""}</Text>
+          </View>
           <Text style={styles.heroSub}>{t("home.subtitle")}</Text>
           <Text style={styles.heroMotto}>{t("app.motto")}</Text>
         </LinearGradient>
@@ -80,18 +83,18 @@ export default function Home() {
 
         <View style={styles.content}>
           <View style={styles.quickActions}>
-            <Pressable style={[styles.quick, { backgroundColor: colors.primary }]} onPress={() => startBooking("car")} accessibilityRole="button" accessibilityLabel={t("home.requestRide")}>
-              <View style={styles.quickIcon}><Ionicons name="car-sport" size={26} color={colors.primary} /></View>
+            <Pressable style={[styles.quick, { backgroundColor: colors.primarySolid }]} onPress={() => startBooking("car")} accessibilityRole="button" accessibilityLabel={t("home.requestRide")}>
+              <View style={styles.quickIcon}><Icon name="car-sport" size={26} color={colors.primary} /></View>
               <Text style={[styles.quickText, { color: colors.white }]}>{t("home.requestRide")}</Text>
             </Pressable>
             <Pressable style={[styles.quick, { backgroundColor: colors.accent }]} onPress={() => startBooking("parcel")} accessibilityRole="button" accessibilityLabel={t("home.sendParcel")}>
-              <View style={styles.quickIcon}><Ionicons name="cube" size={26} color={colors.accentDark} /></View>
+              <View style={styles.quickIcon}><Icon name="cube" size={26} color={colors.accentDark} /></View>
               <Text style={[styles.quickText, { color: colors.navy }]}>{t("home.sendParcel")}</Text>
             </Pressable>
           </View>
 
           {isDemoMode ? (
-            <View style={styles.demoBanner}><Ionicons name="flask-outline" size={16} color={colors.primaryDark} /><Text style={styles.demoText}>{t("home.demoBanner")}</Text></View>
+            <View style={styles.demoBanner}><Icon name="flask-outline" size={16} color={colors.primaryDark} /><Text style={styles.demoText}>{t("home.demoBanner")}</Text></View>
           ) : null}
 
           <SectionHeader title={`${t("home.openRequests")} · ${open.length}`} action={t("home.seeAll")} onAction={() => router.push("/(tabs)/rideshare")} />
@@ -109,7 +112,7 @@ export default function Home() {
       </ScrollView>
 
       <Pressable style={styles.fab} onPress={() => router.push("/create-post")} accessibilityRole="button" accessibilityLabel={t("community.createPost")}>
-        <Ionicons name="add" size={30} color={colors.navy} />
+        <Icon name="add" size={30} color={colors.navy} />
       </Pressable>
 
       <BookingSheet visible={booking} onClose={() => setBooking(false)} userLocation={location} initialService={service} initialDestination={initialDestination} />
@@ -117,13 +120,14 @@ export default function Home() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   appbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   tagline: { fontSize: 11, color: colors.textMuted, fontWeight: "600", marginTop: 1 },
   appbarRight: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   body: { paddingBottom: spacing.xxl },
   hero: { margin: spacing.lg, borderRadius: radius.xl, padding: spacing.xl, gap: 6, ...shadow.card },
+  heroTop: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   heroTitle: { fontSize: 24, fontWeight: "800", color: colors.white },
   heroSub: { fontSize: 15, color: "rgba(255,255,255,0.9)" },
   heroMotto: { fontSize: 13, fontWeight: "800", color: colors.accent, marginTop: spacing.sm, letterSpacing: 1 },

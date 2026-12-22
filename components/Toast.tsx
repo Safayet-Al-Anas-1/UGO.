@@ -1,10 +1,11 @@
 import React from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
-import { colors, radius, spacing, shadow } from "@/constants/theme";
+import { Icon } from "@/components/Icon";
+import { colors, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useToastStore } from "@/stores/toastStore";
 
 export function ToastHost() {
+  const styles = useThemedStyles(makeStyles);
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
   if (toasts.length === 0) return null;
@@ -15,7 +16,7 @@ export function ToastHost() {
         const fg = t.tone === "success" ? colors.success : t.tone === "danger" ? colors.danger : colors.primary;
         return (
           <Pressable key={t.id} style={styles.toast} onPress={() => dismiss(t.id)} accessibilityRole="alert">
-            <Ionicons name={icon} size={22} color={fg} />
+            <Icon name={icon} size={22} color={fg} />
             <Text style={styles.text}>{t.text}</Text>
           </Pressable>
         );
@@ -24,8 +25,8 @@ export function ToastHost() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   wrap: { position: "absolute", top: 56, left: 0, right: 0, alignItems: "center", gap: spacing.sm, zIndex: 9999 },
-  toast: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.white, borderRadius: radius.lg, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, marginHorizontal: spacing.lg, maxWidth: 480, borderWidth: 1, borderColor: colors.border, ...shadow.float },
+  toast: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.lg, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, marginHorizontal: spacing.lg, maxWidth: 480, borderWidth: 1, borderColor: colors.border, ...shadow.float },
   text: { flex: 1, fontSize: 14, fontWeight: "600", color: colors.text },
 });

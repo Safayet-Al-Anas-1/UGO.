@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/Button";
 import { DhakaMap } from "./DhakaMap";
 import { reverseGeocode } from "@/lib/geocode";
 import { DHAKA_CENTER, type LatLng } from "@/lib/dhaka";
 import { useLocationStore } from "@/stores/locationStore";
-import { colors, radius, spacing, shadow } from "@/constants/theme";
+import { colors, radius, shadow, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 
 type Props = {
@@ -38,6 +38,7 @@ function formatCoord(p: LatLng) {
 type BodyProps = Props & { start: LatLng };
 
 function PickerBody({ mode, title, userLocation, userAccuracy, onCancel, onConfirm, start }: BodyProps) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const locating = useLocationStore((s) => s.locating);
   const [center, setCenter] = useState<LatLng>(start);
@@ -66,7 +67,7 @@ function PickerBody({ mode, title, userLocation, userAccuracy, onCancel, onConfi
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={styles.header}>
           <Pressable onPress={onCancel} style={styles.headerBtn} accessibilityLabel={t("common.cancel")} accessibilityRole="button">
-            <Ionicons name="close" size={24} color={colors.text} />
+            <Icon name="close" size={24} color={colors.text} />
           </Pressable>
           <Text style={styles.title} numberOfLines={1}>{title}</Text>
           <View style={styles.headerBtn} />
@@ -90,7 +91,7 @@ function PickerBody({ mode, title, userLocation, userAccuracy, onCancel, onConfi
           <Text style={styles.hint}>{t("ride.moveMap")}</Text>
 
           <View style={styles.addressRow}>
-            <Ionicons
+            <Icon
               name={mode === "pickup" ? "radio-button-on" : "location"}
               size={20}
               color={mode === "pickup" ? colors.accentDark : colors.primary}
@@ -107,7 +108,7 @@ function PickerBody({ mode, title, userLocation, userAccuracy, onCancel, onConfi
             {locating ? (
               <ActivityIndicator size="small" color={colors.primary} />
             ) : (
-              <Ionicons name="locate" size={17} color={colors.primary} />
+              <Icon name="locate" size={17} color={colors.primary} />
             )}
             <Text style={styles.currentText}>{locating ? t("ride.locating") : t("ride.useMyLocation")}</Text>
           </Pressable>
@@ -123,7 +124,7 @@ function PickerBody({ mode, title, userLocation, userAccuracy, onCancel, onConfi
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: "row",

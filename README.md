@@ -128,7 +128,8 @@ not send email), or use a one-tap demo account on the login screen:
 The admin button sits below the student grid. The admin is left out of ride,
 post and Moment fan-out and has its own console instead of the normal tabs.
 
-**Email sign-in:** only `@ulab.edu.bd` addresses are accepted; anything else shows
+**Email sign-in (code only):** there is no password and no link to click — a 6-digit
+code, typed in the app, is the one way in. Only `@ulab.edu.bd` addresses are accepted; anything else shows
 "Please use your university email — it must end with @ulab.edu.bd." and no code is
 sent. The code is sent **automatically** by Supabase Auth (`signInWithOtp`) — nobody
 types or forwards it by hand. In demo mode nothing leaves the device and the code is
@@ -176,8 +177,9 @@ Dhaka-only and computed locally.
    ```
    EXPO_PUBLIC_SUPABASE_URL=...
    EXPO_PUBLIC_SUPABASE_ANON_KEY=...
-   EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=...   # optional: Google Places autocomplete
    ```
+   Map, place-search and routing keys are **not** app variables — they are
+   Supabase Edge Function secrets (see below).
 5. Restart Expo.
 
 `0004_search.sql` adds `phone` (unique when set) and `address` to every profile, trigram
@@ -190,31 +192,33 @@ trip.
 
 ---
 
-### Google Places setup (place search)
+### Map, place search and routing
 
-The Places tab uses the **Places API (New)**. Without a key the app still works: it
-falls back to the curated Dhaka list plus OpenStreetMap Nominatim results.
+| What | Where | Service |
+| --- | --- | --- |
+| Map tiles | `lib/tiles.ts` | Esri ArcGIS World Street Map, falling back to OSM DE / OSM (keyless) |
+| Destination search | `app/search.tsx` → `lib/places.ts` | `geocode` Edge Function → Google Places API (New), else Nominatim |
+| Address for a pin | `lib/geocode.ts` | `geocode` Edge Function → Nominatim, else the device geocoder |
+| Distance + time | `lib/route.ts` | `route` Edge Function → OpenRouteService, else the local estimate |
+| Fares | `config/pricing.ts` | Local maths on `distanceKm` (no API) |
 
-1. Open <https://console.cloud.google.com> and create (or pick) a project.
-2. Enable billing for the project. Places API is a paid API with a monthly free usage
-   allowance — check the current pricing for the Essentials SKUs.
-3. **APIs & Services → Library →** enable **“Places API (New)”** (`places.googleapis.com`).
-4. **APIs & Services → Credentials → Create credentials → API key.**
-5. Restrict the key before using it:
-   - *API restrictions* → allow only **Places API (New)**.
-   - *Application restrictions* → **Websites** for the web build (`http://localhost:8081/*`
-     plus your deployed domain), or **Android / iOS apps** for native builds.
-6. Put the key in `.env` and restart Expo (EXPO_PUBLIC_* values are inlined at build time):
-   ```
-   EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=AIza...
-   ```
-   ```bash
-   npm start -- --clear
-   ```
-7. Search is limited to Bangladesh (`includedRegionCodes: ["bd"]`) and biased to Dhaka in
-   [`lib/places.ts`](lib/places.ts). The key ships in the client bundle, so always keep the
-   restrictions and a billing quota alert on; for production traffic you can move the
-   autocomplete call behind a Supabase Edge Function and keep the key server-side.
+No map, geocoding or routing key is bundled into the app. Both functions are in
+`supabase/functions/`, hold the keys as secrets and rate-limit per user
+(300 lookups/hour for `geocode`, 120 routes/hour for `route`).
+
+```bash
+npx supabase secrets set GOOGLE_MAPS_API_KEY=...   # optional
+npx supabase secrets set ORS_API_KEY=...          # optional
+npx supabase functions deploy geocode
+npx supabase functions deploy route
+```
+
+Without the functions (or without a signed-in session) the app still works: it
+uses the curated Dhaka list plus OpenStreetMap Nominatim, and the straight-line
+estimate (×1.35 at 18 km/h) for distance and time. Google Places stays restricted
+to Bangladesh and biased to Dhaka, and the same filter is applied server-side.
+
+See `SETUP.md` section 6 for key restrictions and the rate-limit table.
 
 ---
 
@@ -260,6 +264,10 @@ rating, admin-only ratings feed, and location pings saved for both parties).
 ## Deploy
 
 - **Web:** `npm run export:web`, then host the `dist/` folder on any static host.
+  The web build is an installable PWA (iPhone: Safari → Share → Add to Home Screen).
+- **Student install page:** `/download` detects Android / iPhone / iPad / desktop and
+  offers the APK, the Home Screen install steps, or the web app. Full runbook:
+  [`DISTRIBUTION.md`](DISTRIBUTION.md).
 - **Native:** `eas build --profile production` (run `eas init` once to attach an EAS
   project; see `eas.json`).
 - **Before any store build:** `npm run release:check` — validates the version codes,

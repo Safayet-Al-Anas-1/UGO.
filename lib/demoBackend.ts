@@ -2,8 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { APP_CONFIG } from "@/config/app.config";
 import { bikeFare, carFare, parcelFare, platformChargeFor, clampSeats, PRICING } from "@/config/pricing";
 import { estimateRoute, routePath, type LatLng } from "./dhaka";
+import { RIDE_SAFETY } from "@/config/safety";
+import { accuracyOk } from "@/config/safety";
+import { evaluateDeviation, isSharingStatus } from "./rideSafety";
 import { hashPassword, makeSalt } from "./password";
 import type {
+  AdminFlaggedRide,
   AdminRideSummary,
   AdminUserSummary,
   AppNotification,
@@ -29,9 +33,14 @@ import type {
   Profile,
   RatingResult,
   ReactionType,
+  RideLivePosition,
+  RideLocationTrail,
   RideLocationPing,
   RideRating,
   RideRole,
+  RideSafetyEvent,
+  RideSafetyKind,
+  RideSafetyResponse,
   RideRequest,
   ServiceType,
   UserSettings,
@@ -106,9 +115,7 @@ export type DemoMember = {
   first_name: string;
   last_name: string;
   university_id: string;
-  phone: string;
-  address: string;
-  rating: number;
+  phone: string;  rating: number;
   vehicle: string;
   hue: number;
   home: LatLng;
@@ -116,10 +123,10 @@ export type DemoMember = {
 };
 
 export const DEMO_MEMBERS: DemoMember[] = [
-  { email: "ayesha@ulab.demo", id: "demo-ayesha@ulab.demo", first_name: "Ayesha", last_name: "Rahman", university_id: "211014201", phone: "+8801711002201", address: "Gulshan 2, Dhaka", rating: 4.9, vehicle: "Honda Civic · Silver", hue: 210, home: { lat: 23.7806, lng: 90.4142 } },
-  { email: "rafi@ulab.demo", id: "demo-rafi@ulab.demo", first_name: "Rafi", last_name: "Hasan", university_id: "211014202", phone: "+8801711002202", address: "Dhanmondi 27, Dhaka", rating: 4.8, vehicle: "Yamaha FZ · Blue", hue: 28, home: { lat: 23.7561, lng: 90.3742 } },
-  { email: "nusrat@ulab.demo", id: "demo-nusrat@ulab.demo", first_name: "Nusrat", last_name: "Jahan", university_id: "211014203", phone: "+8801711002203", address: "Mirpur 10, Dhaka", rating: 4.7, vehicle: "Toyota Aqua · White", hue: 320, home: { lat: 23.8069, lng: 90.3687 } },
-  { email: "tanvir@ulab.demo", id: "demo-tanvir@ulab.demo", first_name: "Tanvir", last_name: "Ahmed", university_id: "211014204", phone: "+8801711002204", address: "Mohakhali, Dhaka", rating: 4.6, vehicle: "Suzuki Gixxer · Black", hue: 150, home: { lat: 23.7925, lng: 90.4078 } },
+  { email: "ayesha@ulab.demo", id: "demo-ayesha@ulab.demo", first_name: "Ayesha", last_name: "Rahman", university_id: "211014201", phone: "+8801711002201", rating: 4.9, vehicle: "Honda Civic · Silver", hue: 210, home: { lat: 23.7806, lng: 90.4142 } },
+  { email: "rafi@ulab.demo", id: "demo-rafi@ulab.demo", first_name: "Rafi", last_name: "Hasan", university_id: "211014202", phone: "+8801711002202", rating: 4.8, vehicle: "Yamaha FZ · Blue", hue: 28, home: { lat: 23.7561, lng: 90.3742 } },
+  { email: "nusrat@ulab.demo", id: "demo-nusrat@ulab.demo", first_name: "Nusrat", last_name: "Jahan", university_id: "211014203", phone: "+8801711002203", rating: 4.7, vehicle: "Toyota Aqua · White", hue: 320, home: { lat: 23.8069, lng: 90.3687 } },
+  { email: "tanvir@ulab.demo", id: "demo-tanvir@ulab.demo", first_name: "Tanvir", last_name: "Ahmed", university_id: "211014204", phone: "+8801711002204", rating: 4.6, vehicle: "Suzuki Gixxer · Black", hue: 150, home: { lat: 23.7925, lng: 90.4078 } },
 ];
 
 // Operator account. It is not part of DEMO_MEMBERS so it never shows up in peer search,
@@ -130,9 +137,7 @@ export const DEMO_ADMIN: DemoMember = {
   first_name: "Ugo",
   last_name: "Admin",
   university_id: "000000000",
-  phone: "+8801700000000",
-  address: "ULAB Permanent Campus",
-  rating: 5,
+  phone: "+8801700000000",  rating: 5,
   vehicle: "—",
   hue: 197,
   home: { lat: 23.8377, lng: 90.4492 },
@@ -147,9 +152,7 @@ function memberProfile(m: DemoMember): Profile {
     last_name: m.last_name,
     university_id: m.university_id,
     email: m.email,
-    phone: m.phone,
-    address: m.address,
-    avatar_path: null,
+    phone: m.phone,    avatar_path: null,
     rating: m.rating,
     is_provider: true,
     is_admin: m.is_admin ?? false,
@@ -157,14 +160,14 @@ function memberProfile(m: DemoMember): Profile {
   };
 }
 
-// Demo tables seeded before phone/address existed keep working after an update.
+// Demo tables seeded before phone existed keep working after an update.
 const DEMO_PASSWORD = "ugo12345";
 const DEMO_BIOS: Record<string, string> = {
   [DEMO_MEMBERS[0].id]: "CSE junior · library regular · always up for a ride share.",
   [DEMO_MEMBERS[1].id]: "BBA final year · bike rider · Dhaka mornings.",
   [DEMO_MEMBERS[2].id]: "EEE · campus shuttle survivor · chai enthusiast.",
   [DEMO_MEMBERS[3].id]: "Football club · Mirpur to campus daily.",
-  [DEMO_ADMIN.id]: "Keeping Ugo! running for ULAB.",
+  [DEMO_ADMIN.id]: "Keeping ULAB GO! running for ULAB."
 };
 const SEED_POST_IMAGE = "https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=640&q=70";
 
@@ -250,9 +253,7 @@ async function backfillDemoContacts(): Promise<void> {
   for (const m of DEMO_MEMBERS) {
     const p = profiles.find((x) => x.id === m.id);
     if (!p) continue;
-    if (!p.phone) { p.phone = m.phone; changed = true; }
-    if (!p.address) { p.address = m.address; changed = true; }
-    if (!p.university_id || p.university_id.startsWith("ULAB-")) { p.university_id = m.university_id; changed = true; }
+    if (!p.phone) { p.phone = m.phone; changed = true; }    if (!p.university_id || p.university_id.startsWith("ULAB-")) { p.university_id = m.university_id; changed = true; }
   }
   if (changed) await writeTables(t);
 }
@@ -343,6 +344,7 @@ class DemoBackend {
 
   async ensureSeeded(): Promise<void> {
     const flagged = await AsyncStorage.getItem(SEED_FLAG);
+    await this.ensureDemoVerifications();
     if (flagged) {
       await backfillDemoContacts();
       await this.ensureAdminProfile();
@@ -434,7 +436,7 @@ class DemoBackend {
       // Welcome notification for each demo member.
       const notifications = (t.notifications ??= []);
       for (const m of DEMO_MEMBERS) {
-        notifications.push({ id: uid("ntf"), user_id: m.id, actor_id: m.id, category: "system", text: "Welcome to Ugo! Share rides, send parcels, belong.", target_type: "post", target_id: postsArr[0]?.id ?? "", read: false, created_at: now() } as Row);
+        notifications.push({ id: uid("ntf"), user_id: m.id, actor_id: m.id, category: "system", text: "Welcome to ULAB GO! Share rides, send parcels, belong.", target_type: "post", target_id: postsArr[0]?.id ?? "", read: false, created_at: now() } as Row);
       }
     }, "all");
     await AsyncStorage.setItem(SEED_FLAG, "1");
@@ -468,7 +470,15 @@ class DemoBackend {
 
   async updateProfile(
     actorId: string,
-    patch: { first_name?: string; last_name?: string; bio?: string | null; phone?: string; avatar_path?: string | null },
+    patch: {
+      first_name?: string;
+      last_name?: string;
+      bio?: string | null;
+      phone?: string;
+      avatar_path?: string | null;
+      emergency_contact_name?: string | null;
+      emergency_contact_phone?: string | null;
+    },
   ): Promise<Profile | null> {
     return withDb((t) => {
       const profile = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
@@ -478,6 +488,12 @@ class DemoBackend {
       if (patch.bio !== undefined) profile.bio = patch.bio?.trim() || null;
       if (patch.phone !== undefined) profile.phone = patch.phone;
       if (patch.avatar_path !== undefined) profile.avatar_path = patch.avatar_path;
+      if (patch.emergency_contact_name !== undefined) {
+        profile.emergency_contact_name = patch.emergency_contact_name?.trim() || null;
+      }
+      if (patch.emergency_contact_phone !== undefined) {
+        profile.emergency_contact_phone = (patch.emergency_contact_phone ?? "").trim() || null;
+      }
       return profile;
     }, "profiles");
   }
@@ -557,7 +573,7 @@ class DemoBackend {
         category: "system",
         text:
           status === "approved"
-            ? "Your ULAB student ID was approved. Welcome to Ugo!"
+            ? "Your ULAB student ID was approved. Welcome to ULAB GO!"
             : `Your student ID could not be verified${row.reviewer_notes ? `: ${row.reviewer_notes}` : "."} Please upload it again.`,
         target_type: "post",
         target_id: "",
@@ -718,6 +734,8 @@ class DemoBackend {
       if (req.requester_id === actorId) return { ok: false, reason: "own" };
       if (req.status === "expired") return { ok: false, reason: "expired" };
       if (req.status !== "open") return { ok: false, reason: "taken", request: req };
+      // Only an ID-approved driver may take a ride (same rule as the SQL function).
+      if (!this.isApprovedDriver(t, actorId)) return { ok: false, reason: "not_verified" };
       req.status = "taken";
       req.acceptor_id = actorId;
       req.taken_at = now();
@@ -781,8 +799,9 @@ class DemoBackend {
         }));
         return { ok: true, rebroadcast: true };
       }
-      if (!["open", "taken", "on_the_way"].includes(req.status)) return { ok: false };
+      if (!["open", "taken", "on_the_way", "in_progress", "picked_up"].includes(req.status)) return { ok: false };
       req.status = "cancelled";
+      this.clearLiveData(t, req.id);
       return { ok: true };
     }, "requests", requestId);
     if (DB_TRACE) {
@@ -807,10 +826,12 @@ class DemoBackend {
         this.stopTripSimulation(req.id);
         if (!alreadyCompleted) ({ addedCharge, unpaidCount } = this.billCompletedRide(t, req));
         this.recordArrivalPings(t, req);
+        // Location sharing stops the moment the ride finishes.
+        this.clearLiveData(t, req.id);
       }
       const acceptor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const name = acceptor ? acceptor.first_name : "Your driver";
-      const msg = status === "on_the_way" ? `${name} is on the way` : status === "picked_up" ? `${name} picked up your ${req.service === "parcel" ? "parcel" : "ride"}` : `Trip completed — thanks for riding with Ugo!`;
+      const msg = status === "on_the_way" ? `${name} is on the way` : status === "picked_up" ? `${name} picked up your ${req.service === "parcel" ? "parcel" : "ride"}` : `Trip completed — thanks for riding with ULAB GO!`;
       (t.notifications ??= []).push({ id: uid("ntf"), user_id: req.requester_id, actor_id: actorId, category: "request_taken", text: msg, target_type: "request", target_id: req.id, read: false, created_at: now() } as Row);
       if (addedCharge !== null) this.notifyRiderCharge(t, req, addedCharge, unpaidCount);
       return { ok: true };
@@ -829,6 +850,7 @@ class DemoBackend {
       if (!["taken", "on_the_way", "picked_up"].includes(req.status)) return { ok: false };
 
       const clean = (reason ?? "").trim() || null;
+      this.logSafety(t, req, "completed", actorId, isAcceptor ? "acceptor" : "requester", clean);
       const endedEarly = isRequester || req.status !== "picked_up" || !!clean;
       req.status = "completed";
       req.completed_at = now();
@@ -837,6 +859,7 @@ class DemoBackend {
       this.stopTripSimulation(req.id);
       const { addedCharge, unpaidCount } = this.billCompletedRide(t, req);
       this.recordArrivalPings(t, req);
+      this.clearLiveData(t, req.id);
 
       const actor = arr<Profile>(t, "profiles").find((p) => p.id === actorId);
       const who = actor ? `${actor.first_name} ${actor.last_name}`.trim() : "The other person";
@@ -895,11 +918,32 @@ class DemoBackend {
       const raterName = rater ? rater.first_name : "Someone";
       (t.notifications ??= []).push({
         id: uid("ntf"), user_id: rateeId, actor_id: actorId, category: "system",
-        text: `${raterName} rated your ride ${rating.stars}/5.${rating.feedback ? " Feedback was shared with the Ugo admin team." : ""}`,
+        text: `${raterName} rated your ride ${rating.stars}/5.${rating.feedback ? " Feedback was shared with the ULAB GO! admin team." : ""}`,
         target_type: "request", target_id: requestId, read: false, created_at: now(),
       } as Row);
       return { ok: true, rating };
     }, "ratings");
+  }
+
+  // Demo drivers are ID-approved, so the "only an approved driver can accept"
+  // rule can be tried without uploading documents. Idempotent.
+  private async ensureDemoVerifications(): Promise<void> {
+    await withDb((t) => {
+      const rows = (t.verifications ??= []) as unknown as Verification[];
+      for (const m of DEMO_MEMBERS) {
+        if (rows.some((v) => v.user_id === m.id)) continue;
+        rows.push({
+          id: uid("ver"),
+          user_id: m.id,
+          id_card_front_path: "demo/front.jpg",
+          id_card_back_path: "demo/back.jpg",
+          status: "approved",
+          reviewer_notes: "Demo driver",
+          reviewed_at: now(),
+          created_at: now(),
+        } as unknown as Verification);
+      }
+    }, "verifications");
   }
 
   async listRideRatings(actorId: string, requestId: string): Promise<RideRating[]> {
@@ -941,7 +985,7 @@ class DemoBackend {
   async reportLocation(actorId: string, requestId: string, location: LatLng): Promise<boolean> {
     return withDb((t) => {
       const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
-      if (!req || !["taken", "on_the_way", "picked_up"].includes(req.status)) return false;
+      if (!req || !["taken", "on_the_way", "in_progress", "picked_up"].includes(req.status)) return false;
       const role: RideRole | null = req.requester_id === actorId ? "requester" : req.acceptor_id === actorId ? "acceptor" : null;
       if (!role) return false;
       if (role === "acceptor") req.acceptor_location = location;
@@ -950,12 +994,302 @@ class DemoBackend {
     }, "location");
   }
 
+  // ---- Live ride tracking, ride start, route deviation and safety ----
+  //
+  // One row per party holds the latest position (`ride_live_positions`) and a
+  // short trail per party (`ride_location_trail`). Both are deleted when the ride
+  // completes or is cancelled. The SQL migration mirrors all of this with RLS.
+
+  /** Only a driver whose student ID was approved by an admin. */
+  private isApprovedDriver(t: Tables, userId: string): boolean {
+    const row = arr<Verification>(t, "verifications").find((v) => v.user_id === userId);
+    return !!row && row.status === "approved";
+  }
+
+  private logSafety(
+    t: Tables,
+    req: RideRequest,
+    kind: RideSafetyKind,
+    actorId: string | null,
+    role: RideRole | null,
+    note: string | null,
+  ): RideSafetyEvent {
+    const events = (t.ride_safety_events ??= []) as unknown as RideSafetyEvent[];
+    const event: RideSafetyEvent = {
+      id: uid("safe"), request_id: req.id, kind, actor_id: actorId, role, note,
+      created_at: now(),
+    };
+    events.push(event);
+    return event;
+  }
+
+  private notifyBoth(t: Tables, req: RideRequest, text: string) {
+    const targets = [req.requester_id, req.acceptor_id].filter((id): id is string => !!id);
+    for (const user_id of targets) {
+      (t.notifications ??= []).push({
+        id: uid("ntf"), user_id, actor_id: user_id, category: "ride", text,
+        target_type: "request", target_id: req.id, read: false, created_at: now(),
+      } as Row);
+    }
+  }
+
+  /** Driver starts the ride: status in_progress, planned route kept on the ride. */
+  async startRide(
+    actorId: string,
+    requestId: string,
+    route?: LatLng[] | null,
+  ): Promise<{ ok: boolean; reason?: "missing" | "forbidden" | "state" | "not_verified"; request?: RideRequest }> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req) return { ok: false, reason: "missing" as const };
+      if (req.acceptor_id !== actorId) return { ok: false, reason: "forbidden" as const };
+      if (!this.isApprovedDriver(t, actorId)) return { ok: false, reason: "not_verified" as const };
+      if (!["taken", "on_the_way", "picked_up"].includes(req.status)) return { ok: false, reason: "state" as const };
+      req.status = "in_progress";
+      req.started_at = now();
+      req.started_by = actorId;
+      if (route && route.length >= 2) req.route_polyline = route;
+      this.logSafety(t, req, "started", actorId, "acceptor", null);
+      this.notifyBoth(t, req, "The ride has started.");
+      return { ok: true, request: req };
+    }, "requests+location", requestId);
+  }
+
+  /** Rider or driver confirms arrival: completes the ride and bills it as usual. */
+  async completeRide(actorId: string, requestId: string): Promise<{ ok: boolean; reason?: "missing" | "forbidden" | "state" }> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req) return { ok: false, reason: "missing" as const };
+      if (req.requester_id !== actorId && req.acceptor_id !== actorId) return { ok: false, reason: "forbidden" as const };
+      if (!["in_progress", "picked_up"].includes(req.status)) return { ok: false, reason: "state" as const };
+      req.status = "completed";
+      req.completed_at = now();
+      req.ended_early = false;
+      req.end_reason = null;
+      this.stopTripSimulation(req.id);
+      this.logSafety(t, req, "completed", actorId, req.requester_id === actorId ? "requester" : "acceptor", "Arrived at destination");
+      const { addedCharge, unpaidCount } = this.billCompletedRide(t, req);
+      this.recordArrivalPings(t, req);
+      this.clearLiveData(t, req.id);
+      this.notifyBoth(t, req, "Trip completed — thanks for riding with ULAB GO!");
+      if (addedCharge !== null) this.notifyRiderCharge(t, req, addedCharge, unpaidCount);
+      return { ok: true };
+    }, "requests", requestId);
+  }
+
+  /** Re-route after an "I'm OK" response: planned route from now to the destination. */
+  async updatePlannedRoute(actorId: string, requestId: string, route: LatLng[]): Promise<boolean> {
+    if (route.length < 2) return false;
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req || (req.requester_id !== actorId && req.acceptor_id !== actorId)) return false;
+      if (req.status !== "in_progress") return false;
+      req.route_polyline = route;
+      req.deviation_streak = 0;
+      req.deviation_alert_at = null;
+      this.logSafety(t, req, "reroute", actorId, req.requester_id === actorId ? "requester" : "acceptor", "New route shown");
+      this.notifyBoth(t, req, "A new route to the destination was set.");
+      return true;
+    }, "requests", requestId);
+  }
+
+  /** Both parties publish their position while the ride is active. */
+  async publishLiveLocation(
+    actorId: string,
+    requestId: string,
+    input: { location: LatLng; accuracy?: number | null; speed?: number | null; heading?: number | null },
+  ): Promise<{ ok: boolean; reason?: "missing" | "forbidden" | "inactive" | "accuracy" | "rate_limited"; alerted?: boolean }> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req) return { ok: false, reason: "missing" as const };
+      if (!isSharingStatus(req.status)) return { ok: false, reason: "inactive" as const };
+      const role: RideRole | null = req.requester_id === actorId ? "requester" : req.acceptor_id === actorId ? "acceptor" : null;
+      if (!role) return { ok: false, reason: "forbidden" as const };
+      const accuracy = input.accuracy ?? null;
+      if (!accuracyOk(accuracy)) return { ok: false, reason: "accuracy" as const };
+
+      // Rate limit: at most N writes per user per ride per minute.
+      const trail = (t.ride_location_trail ??= []) as unknown as RideLocationTrail[];
+      const minuteAgo = Date.now() - 60_000;
+      const recent = trail.filter(
+        (r) => r.request_id === requestId && r.user_id === actorId && new Date(r.recorded_at).getTime() > minuteAgo,
+      ).length;
+      if (recent >= RIDE_SAFETY.share.writesPerMinute) return { ok: false, reason: "rate_limited" as const };
+
+      const live = (t.ride_live_positions ??= []) as unknown as RideLivePosition[];
+      const existing = live.find((p) => p.request_id === requestId && p.user_id === actorId);
+      const position: RideLivePosition = {
+        request_id: requestId, user_id: actorId, role,
+        location: input.location, accuracy, speed: input.speed ?? null, heading: input.heading ?? null,
+        sharing: true, recorded_at: now(),
+      };
+      if (existing) Object.assign(existing, position);
+      else live.push(position);
+
+      trail.push({
+        id: uid("trl"), request_id: requestId, user_id: actorId, role,
+        location: input.location, accuracy, recorded_at: now(),
+      });
+
+      // Keep the ride row (map, admin view) in step with the live position.
+      if (role === "acceptor") req.acceptor_location = input.location;
+
+      // Route deviation, judged only while the ride is in progress.
+      let alerted = false;
+      if (req.status === "in_progress" && req.route_polyline?.length && role === "acceptor") {
+        const alertsSoFar = arr<RideSafetyEvent>(t, "ride_safety_events")
+          .filter((e) => e.request_id === req.id && e.kind === "deviation").length;
+        const decision = evaluateDeviation({
+          point: input.location, route: req.route_polyline, accuracy,
+          startedAt: req.started_at ?? null, streak: req.deviation_streak,
+          lastAlertAt: req.deviation_alert_at ?? null, alertsSoFar, now: Date.now(),
+        });
+        req.deviation_streak = decision.streak;
+        if (decision.fire) {
+          req.deviation_alert_at = now();
+          this.logSafety(t, req, "deviation", actorId, role, `${Math.round(decision.distanceM)} m off the planned route`);
+          this.notifyBoth(t, req, "The ride has left the planned route.");
+          alerted = true;
+        }
+      }
+      return { ok: true, alerted };
+    }, "location", requestId);
+  }
+
+  /** Stops sharing this party's position (privacy switch, or the help button). */
+  async stopSharingLocation(actorId: string, requestId: string): Promise<boolean> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req || (req.requester_id !== actorId && req.acceptor_id !== actorId)) return false;
+      const role: RideRole = req.requester_id === actorId ? "requester" : "acceptor";
+      const live = (t.ride_live_positions ?? []) as unknown as RideLivePosition[];
+      t.ride_live_positions = live.filter((p) => !(p.request_id === requestId && p.user_id === actorId)) as unknown as Row[];
+      this.logSafety(t, req, "share_stopped", actorId, role, null);
+      return true;
+    }, "location", requestId);
+  }
+
+  /** Everything the ride screen needs, in one read. Participants or an admin only. */
+  async getRideLiveState(actorId: string, requestId: string): Promise<{
+    ok: boolean;
+    positions: RideLivePosition[];
+    trail: RideLocationTrail[];
+    alert: { at: string; respondedByMe: boolean; respondedByOther: boolean } | null;
+    events: RideSafetyEvent[];
+    sharing: boolean;
+  }> {
+    const t = await readTables();
+    const empty = { ok: false, positions: [], trail: [], alert: null, events: [], sharing: false };
+    const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+    if (!req) return empty;
+    const isParty = req.requester_id === actorId || req.acceptor_id === actorId;
+    if (!isParty && !this.isAdmin(t, actorId)) return empty;
+    const sharing = isSharingStatus(req.status);
+    const positions = sharing
+      ? arr<RideLivePosition>(t, "ride_live_positions").filter((p) => p.request_id === requestId)
+      : [];
+    const trail = sharing
+      ? arr<RideLocationTrail>(t, "ride_location_trail")
+          .filter((r) => r.request_id === requestId)
+          .slice(-120)
+      : [];
+    const events = arr<RideSafetyEvent>(t, "ride_safety_events")
+      .filter((e) => e.request_id === requestId)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+    // The newest deviation event, still unanswered by both parties.
+    const lastDeviation = [...events].reverse().find((e) => e.kind === "deviation") ?? null;
+    let alert: { at: string; respondedByMe: boolean; respondedByOther: boolean } | null = null;
+    if (lastDeviation && sharing) {
+      const after = events.filter((e) => e.kind === "ok" || e.kind === "danger");
+      const answered = after.some((e) => e.created_at > lastDeviation.created_at);
+      if (!answered) {
+        alert = {
+          at: lastDeviation.created_at,
+          respondedByMe: false,
+          respondedByOther: false,
+        };
+      }
+    }
+    return { ok: true, positions, trail, alert, events, sharing };
+  }
+
+  /** "I'm OK, thank you" / "Danger" from either party. */
+  async respondToRideSafety(
+    actorId: string,
+    requestId: string,
+    response: RideSafetyResponse,
+    note?: string | null,
+  ): Promise<{ ok: boolean; flagged?: boolean }> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req) return { ok: false };
+      const role: RideRole | null = req.requester_id === actorId ? "requester" : req.acceptor_id === actorId ? "acceptor" : null;
+      if (!role) return { ok: false };
+      this.logSafety(t, req, response === "ok" ? "ok" : "danger", actorId, role, (note ?? "").trim() || null);
+      if (response === "danger") {
+        req.flagged = true;
+        req.flag_reason = "safety_alert";
+        this.notifyBoth(t, req, "A safety alert was raised on this ride. ULAB GO! support can see the live location.");
+      } else {
+        this.notifyBoth(t, req, `The other person marked themselves safe.`);
+      }
+      return { ok: true, flagged: !!req.flagged };
+    }, "requests+safety", requestId);
+  }
+
+  /** Raised by the Safety screen: support is notified, the ride stays flagged. */
+  async reportRideSafety(actorId: string, requestId: string, note?: string | null): Promise<boolean> {
+    const res = await this.respondToRideSafety(actorId, requestId, "danger", note ? `support: ${note}` : "support notified");
+    return res.ok;
+  }
+
+  /** Nobody answered a route alert within 60 s: re-send once and log it for review. */
+  async escalateSafetyIfNeeded(requestId: string): Promise<boolean> {
+    return withDb((t) => {
+      const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
+      if (!req || req.status !== "in_progress") return false;
+      const events = arr<RideSafetyEvent>(t, "ride_safety_events")
+        .filter((e) => e.request_id === requestId)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const last = [...events].reverse().find((e) => e.kind === "deviation");
+      if (!last) return false;
+      const answered = events.some((e) => (e.kind === "ok" || e.kind === "danger") && e.created_at > last.created_at);
+      if (answered) return false;
+      if (Date.now() - new Date(last.created_at).getTime() < RIDE_SAFETY.escalation.resendAfterMs) return false;
+      const alreadyEscalated = events.some((e) => e.kind === "no_response" && e.created_at > last.created_at);
+      if (alreadyEscalated) return false;
+      this.logSafety(t, req, "no_response", null, null, "No response within 60 s");
+      this.notifyBoth(t, req, "No one answered the route alert. This ride is logged for ULAB GO! support.");
+      return true;
+    }, "safety", requestId);
+  }
+
+  /** Admin: rides flagged by a safety alert, newest first. */
+  async listFlaggedRides(adminId: string): Promise<AdminFlaggedRide[]> {
+    const t = await readTables();
+    if (!this.isAdmin(t, adminId)) return [];
+    const profiles = arr<Profile>(t, "profiles");
+    const events = arr<RideSafetyEvent>(t, "ride_safety_events");
+    const positions = arr<RideLivePosition>(t, "ride_live_positions");
+    return arr<RideRequest>(t, "requests")
+      .filter((r) => r.flagged)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((request) => ({
+        request,
+        requester: profiles.find((p) => p.id === request.requester_id) ?? null,
+        acceptor: profiles.find((p) => p.id === request.acceptor_id) ?? null,
+        events: events.filter((e) => e.request_id === request.id).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+        last_position: positions.find((p) => p.request_id === request.id)?.location ?? null,
+      }));
+  }
+
   async listAdminRides(adminId: string): Promise<AdminRideSummary[]> {
     return withDb((t) => {
       if (!this.isAdmin(t, adminId)) return [];
       const pings = arr<RideLocationPing>(t, "ride_locations");
       const profiles = arr<Profile>(t, "profiles");
-      const active = ["taken", "on_the_way", "picked_up"];
+      const active = ["taken", "on_the_way", "in_progress", "picked_up"];
       const rows = arr<RideRequest>(t, "requests")
         .filter((r) => active.includes(r.status) || (r.status === "completed" && pings.some((p) => p.request_id === r.id)))
         .sort((a, b) => Number(active.includes(b.status)) - Number(active.includes(a.status)) || b.created_at.localeCompare(a.created_at))
@@ -988,7 +1322,7 @@ class DemoBackend {
       .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
   }
 
-  // Ugo bills the rider (acceptor) once per finished bike/car ride. Parcels are exempt.
+  // ULAB GO! bills the rider (acceptor) once per finished bike/car ride. Parcels are exempt.
   private billCompletedRide(t: Tables, req: RideRequest): { addedCharge: number | null; unpaidCount: number } {
     if (req.service === "parcel" || !req.acceptor_id) return { addedCharge: null, unpaidCount: 0 };
     const charges = arr<PlatformCharge>(t, "platform_charges");
@@ -1014,10 +1348,22 @@ class DemoBackend {
       const due = arr<PlatformCharge>(t, "platform_charges").filter((c) => c.user_id === req.acceptor_id && !c.paid).reduce((sum, c) => sum + c.amount, 0);
       (t.notifications ??= []).push({
         id: uid("ntf"), user_id: req.acceptor_id, actor_id: req.acceptor_id, category: "system",
-        text: `You have ${unpaidCount} unpaid service charges (${due} TK). Settle them with the Ugo admin to keep accepting rides.`,
+        text: `You have ${unpaidCount} unpaid service charges (${due} TK). Settle them with the ULAB GO! admin to keep accepting rides.`,
         target_type: "request", target_id: req.id, read: false, created_at: now(),
       } as Row);
     }
+  }
+
+  /** Location sharing ends with the ride: no positions, no trail. */
+  private clearLiveData(t: Tables, requestId: string) {
+    const live = (t.ride_live_positions ?? []) as unknown as RideLivePosition[];
+    t.ride_live_positions = live.filter((p) => p.request_id !== requestId) as unknown as Row[];
+    const trail = (t.ride_location_trail ?? []) as unknown as RideLocationTrail[];
+    t.ride_location_trail = trail.filter((r) => r.request_id !== requestId) as unknown as Row[];
+    // Belt and braces: anything older than the retention window goes too.
+    const cutoff = Date.now() - RIDE_SAFETY.trailRetentionHours * 3600_000;
+    t.ride_location_trail = (t.ride_location_trail as unknown as RideLocationTrail[])
+      .filter((r) => new Date(r.recorded_at).getTime() > cutoff) as unknown as Row[];
   }
 
   private appendPing(t: Tables, req: RideRequest, userId: string, role: RideRole, location: LatLng) {
@@ -1049,17 +1395,18 @@ class DemoBackend {
     const timer = setInterval(async () => {
       await withDb((t) => {
         const req = arr<RideRequest>(t, "requests").find((r) => r.id === requestId);
-        if (!req || !["taken", "on_the_way", "picked_up"].includes(req.status)) {
+        if (!req || !["taken", "on_the_way", "in_progress", "picked_up"].includes(req.status)) {
           this.stopTripSimulation(requestId);
           return;
         }
-        const target = req.status === "picked_up" ? req.destination : req.pickup;
+        const started = req.status === "in_progress" || req.status === "picked_up";
+        const target = started ? req.destination : req.pickup;
         const path = routePath(req.acceptor_location ?? req.pickup, target);
         step = Math.min(step + 1, path.length - 1);
         req.acceptor_location = path[step];
         if (req.acceptor_id) this.appendPing(t, req, req.acceptor_id, "acceptor", path[step]);
         // The passenger waits at the pickup point, then travels with the driver.
-        const requesterPoint = req.status === "picked_up" ? path[step] : req.pickup;
+        const requesterPoint = started ? path[step] : req.pickup;
         this.appendPing(t, req, req.requester_id, "requester", requesterPoint);
         if (step >= path.length - 1) step = 0;
       }, "location");
@@ -1369,7 +1716,7 @@ class DemoBackend {
     if (!this.isAdmin(snapshot, adminId)) return false;
     const target = arr<Profile>(snapshot, "profiles").find((p) => p.id === userId);
     if (!target || target.is_admin) return false;
-    const note = reason?.trim() || "Unpaid Ugo platform charges";
+    const note = reason?.trim() || "Unpaid ULAB GO! platform charges";
     await withDb((t) => {
       const p = arr<Profile>(t, "profiles").find((x) => x.id === userId);
       if (!p) return;
@@ -1377,7 +1724,7 @@ class DemoBackend {
       p.suspended_at = suspended ? now() : null;
       p.suspended_reason = suspended ? note : null;
       const convId = this.ensureConversation(t, null, adminId, userId);
-      const text = suspended ? `Your Ugo account is temporarily blocked: ${note}. Clear your dues with the admin to get it back.` : "Good news — your Ugo account is active again.";
+      const text = suspended ? `Your ULAB GO! account is temporarily blocked: ${note}. Clear your dues with the admin to get it back.` : "Good news — your ULAB GO! account is active again.";
       (t.messages ??= []).push({ id: uid("msg"), conversation_id: convId, sender_id: adminId, text, image_path: null, created_at: now(), read_by: [adminId] } as Row);
       (t.notifications ??= []).push({
         id: uid("ntf"), user_id: userId, actor_id: adminId, category: "system", text,
@@ -1395,7 +1742,7 @@ class DemoBackend {
       const convId = this.ensureConversation(t, null, adminId, userId);
       (t.messages ??= []).push({ id: uid("msg"), conversation_id: convId, sender_id: adminId, text: text.trim(), image_path: null, created_at: now(), read_by: [adminId] } as Row);
       (t.notifications ??= []).push({
-        id: uid("ntf"), user_id: userId, actor_id: adminId, category: "system", text: `Ugo admin: ${text.trim()}`,
+        id: uid("ntf"), user_id: userId, actor_id: adminId, category: "system", text: `ULAB GO! admin: ${text.trim()}`,
         target_type: "chat", target_id: convId, read: false, created_at: now(),
       } as Row);
       return convId;

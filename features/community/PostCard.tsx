@@ -1,14 +1,14 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable, Share, Platform, Modal, TextInput } from "react-native";
 import { Image } from "expo-image";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { useRouter } from "expo-router";
 import { Avatar } from "@/components/Avatar";
 import { VideoThumb } from "@/components/VideoThumb";
 import { Card } from "@/components/ui";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { ConfirmModal } from "@/components/ConfirmModal";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend } from "@/lib/backend";
 import { isVideoSource } from "@/lib/mediaUpload";
@@ -22,6 +22,7 @@ import { CommentsSheet } from "./CommentsSheet";
 import { ReactionIcon, ReactionPicker, ReactionSummary, countByType } from "./reactions";
 
 export const PostCard = React.memo(function PostCard({ post, videoVisible = true }: { post: Post; videoVisible?: boolean }) {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const actorId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -64,7 +65,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
   }
 
   async function sharePost() {
-    const message = `${displayName(author)} on Ugo!: ${post.text}`;
+    const message = `${displayName(author)} on ULAB GO!: ${post.text}`;
     try {
       await Share.share({ message });
       useInterestStore.getState().record("share", post);
@@ -162,7 +163,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
         </Pressable>
         {isOwner ? (
           <Pressable onPress={() => setMenuOpen(true)} style={styles.moreBtn} accessibilityRole="button" accessibilityLabel={t("community.editPost")}>
-            <Ionicons name="ellipsis-horizontal" size={20} color={colors.textMuted} />
+            <Icon name="ellipsis-horizontal" size={20} color={colors.textMuted} />
           </Pressable>
         ) : null}
       </View>
@@ -220,7 +221,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
             {myReaction ? (
               <ReactionIcon type={myReaction} size={20} />
             ) : (
-              <Ionicons name="heart-outline" size={22} color={colors.textMuted} />
+              <Icon name="heart-outline" size={22} color={colors.textMuted} />
             )}
             <Text style={[styles.actionText, myReaction && { color: colors.primary }]}>
               {myReaction ? t(`community.reactions.${myReaction}`) : t("community.like")}
@@ -233,7 +234,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
           accessibilityRole="button"
           accessibilityLabel={t("community.comments")}
         >
-          <Ionicons name="chatbubble-outline" size={21} color={colors.textMuted} />
+          <Icon name="chatbubble-outline" size={21} color={colors.textMuted} />
           <Text style={styles.actionText}>{commentCount > 0 ? commentCount : t("community.comment")}</Text>
         </Pressable>
         {!isOwner ? (
@@ -243,7 +244,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
             accessibilityRole="button"
             accessibilityLabel={t("community.replyPrivately")}
           >
-            <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.textMuted} />
+            <Icon name="chatbubble-ellipses-outline" size={21} color={colors.textMuted} />
             <Text style={styles.actionText}>{t("community.replyPrivately")}</Text>
           </Pressable>
         ) : null}
@@ -253,7 +254,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
           accessibilityRole="button"
           accessibilityLabel={t("community.share")}
         >
-          <Ionicons name="share-social-outline" size={21} color={colors.textMuted} />
+          <Icon name="share-social-outline" size={21} color={colors.textMuted} />
           <Text style={styles.actionText}>{t("community.share")}</Text>
         </Pressable>
       </View>
@@ -279,11 +280,11 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.sheetHandle} />
             <Pressable style={styles.sheetItem} onPress={openEdit} accessibilityRole="button">
-              <Ionicons name="create-outline" size={20} color={colors.text} />
+              <Icon name="create-outline" size={20} color={colors.text} />
               <Text style={styles.sheetText}>{t("community.editPost")}</Text>
             </Pressable>
             <Pressable style={styles.sheetItem} onPress={() => { setMenuOpen(false); setConfirmDelete(true); }} accessibilityRole="button">
-              <Ionicons name="trash-outline" size={20} color={colors.danger} />
+              <Icon name="trash-outline" size={20} color={colors.danger} />
               <Text style={[styles.sheetText, { color: colors.danger }]}>{t("community.deletePost")}</Text>
             </Pressable>
             <Pressable style={[styles.sheetItem, styles.sheetCancel]} onPress={() => setMenuOpen(false)} accessibilityRole="button">
@@ -380,7 +381,7 @@ export const PostCard = React.memo(function PostCard({ post, videoVisible = true
   );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   card: { gap: spacing.md },
   head: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   headUser: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
@@ -405,7 +406,7 @@ const styles = StyleSheet.create({
   reactionSummary: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.xs },
   moreBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceAlt },
   sheetScrim: { flex: 1, backgroundColor: colors.scrim, justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.white, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.xs },
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.xs },
   sheetHandle: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: colors.border, marginBottom: spacing.md },
   sheetItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md },
   sheetText: { fontSize: 16, fontWeight: "700", color: colors.text },
@@ -421,7 +422,7 @@ const styles = StyleSheet.create({
   editActions: { flexDirection: "row", gap: spacing.md },
   editCancel: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.surfaceAlt, alignItems: "center", justifyContent: "center" },
   editCancelText: { color: colors.text, fontWeight: "700", fontSize: 15 },
-  editSave: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  editSave: { flex: 1, height: 46, borderRadius: radius.full, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center" },
   editSaveText: { color: colors.white, fontWeight: "800", fontSize: 15 },
   editDisabled: { opacity: 0.5 },
 });

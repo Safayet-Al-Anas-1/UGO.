@@ -145,20 +145,23 @@ now also ignores the web build, caches, macOS/Windows junk files, your private
 `.env`, the test folder's leftover duplicate configs, and signing keys (`*.jks`,
 `*.p12`, `*.key`). If a file is listed here, Git pretends it does not exist.
 
-**`.env.example`** — A blank template for the three secret settings.
+**`.env.example`** — A blank template for the two secret settings.
 *Why:* New machines (or future-you) need to know which settings exist, without
 sharing the real values.
 *How:* You copy it to a file named `.env` and paste your keys in. The real `.env`
-is private and never uploaded. The three settings are:
-`EXPO_PUBLIC_SUPABASE_URL` (your database address), `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-(the public "front door" key for that database), and
-`EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` (the key for place search). Leave them empty and
-the app runs in demo mode.
+is private and never uploaded. The two settings are:
+`EXPO_PUBLIC_SUPABASE_URL` (your database address) and
+`EXPO_PUBLIC_SUPABASE_ANON_KEY` (the public "front door" key for that database).
+Leave them empty and the app runs in demo mode.
+
+The Google Maps and OpenRouteService keys are **not** in this file any more. They
+live inside the two small server programs in `supabase/functions/` (`geocode` and
+`route`), so the keys never travel inside the app that people download.
 
 **`README.md`** — The front page for anyone technical.
 *Why:* Tells a new developer what the app does and how to start it.
 *How:* Markdown text with headings, feature list, demo login details, database
-setup order, and the Google Places key walkthrough.
+setup order, and the map/place-search/routing setup.
 
 **`ASSUMPTIONS.md`** — The "we decided this for now" list.
 *Why:* Some decisions are temporary (e.g. "the exact ULAB campus coordinates still
@@ -273,10 +276,14 @@ students (Ayesha, Rafi, Nusrat, Tanvir) and a fifth **admin** button, which bypa
 typing.
 
 **`app/(auth)/otp.tsx`** — The six-digit code screen.
-*Why:* Typing a code proves you own the email.
+*Why:* Typing a code proves you own the email, and it is the only way in — no
+link is ever sent or opened.
 *How:* Takes the email from the previous screen, shows a 6-box input (demo hint:
-`123456`), checks it with the database, and on success returns you to the front
-door, which then sends you to onboarding or the tabs.
+`123456`) that accepts a pasted or autofilled code, a "Paste code" button, an
+"Open email app" button, a 60-second resend countdown, and a "Change email"
+link back to the previous screen with the address kept. It checks the code with
+Supabase and, on success, returns you to the front door, which reads the saved
+session and the database to send you to onboarding or the tabs.
 
 #### Onboarding (creating a profile)
 
@@ -1122,7 +1129,10 @@ system.
 **`assets/ugo-icon.png`** — The square app icon (home screen).
 **`assets/ugo-adaptive-icon.png`** — The Android adaptive icon foreground layer
 (Android masks it into circles/squircles).
-**`assets/ugo-splash.png`** — The logo shown while the app starts.
+**`assets/ugo-splash.png`** — Legacy splash artwork, no longer referenced. The
+start-up animation now draws the ULAB GO! wordmark itself
+(`components/SplashScreen.tsx` on native, `public/index.html` on web) over a
+plain `#0B1220` native splash configured in `app.json`.
 **`assets/ugo-favicon.png`** — The little icon in a browser tab.
 **`assets/emoji-smile.png`** — The custom smile reaction used inside posts.
 **`assets/icon.png`** — A placeholder image, currently only **1×1 pixel**.

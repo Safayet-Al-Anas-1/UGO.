@@ -2,12 +2,16 @@ import React, { useEffect, useRef, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Animated, Linking, Alert, Modal, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Card, Badge, IconButton, Loading } from "@/components/ui";
 import { DhakaMap } from "@/features/ride/DhakaMap";
-import { colors, radius, spacing } from "@/constants/theme";
+import { LiveRidePanel } from "@/features/ride/LiveRidePanel";
+import { SafetyAlertCard } from "@/features/ride/SafetyAlertCard";
+import { loadRoute } from "@/lib/route";
+import { useRideLiveStore } from "@/stores/rideLiveStore";
+import { colors, radius, spacing, useThemedStyles } from "@/constants/theme";
 import { useT } from "@/i18n";
 import { backend, isDemoMode } from "@/lib/backend";
 import { DEMO_MEMBERS } from "@/lib/demoBackend";
@@ -21,6 +25,7 @@ import { useLocationStore } from "@/stores/locationStore";
 import { toast } from "@/stores/toastStore";
 
 function SearchingPulse() {
+  const styles = useThemedStyles(makeStyles);
   const [anim] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const loop = Animated.loop(
@@ -37,12 +42,13 @@ function SearchingPulse() {
   return (
     <View style={styles.pulseWrap}>
       <Animated.View style={[styles.pulseRing, { transform: [{ scale }], opacity }]} />
-      <View style={styles.pulseCore}><Ionicons name="radio" size={26} color={colors.white} /></View>
+      <View style={styles.pulseCore}><Icon name="radio" size={26} color={colors.white} /></View>
     </View>
   );
 }
 
 export default function RequestDetail() {
+  const styles = useThemedStyles(makeStyles);
   const t = useT();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -60,6 +66,7 @@ export default function RequestDetail() {
   const [stars, setStars] = useState(0);
   const [feedback, setFeedback] = useState("");
   const [ratingBusy, setRatingBusy] = useState(false);
+  const [rerouting, setRerouting] = useState(false);
   const gpsCoords = useLocationStore((s) => s.coords);
   const gpsPermission = useLocationStore((s) => s.permission);
 
@@ -74,7 +81,7 @@ export default function RequestDetail() {
   useEffect(() => {
     if (!actorId || !id) return;
     const req = requests.find((r) => r.id === id);
-    if (!req || !["taken", "on_the_way", "picked_up"].includes(req.status)) return;
+    if (!req || !["taken", "on_the_way", "in_progress", "picked_up"].includes(req.status)) return;
     if (req.requester_id !== actorId && req.acceptor_id !== actorId) return;
     void useLocationStore.getState().watch();
   }, [actorId, id, requests]);
@@ -84,7 +91,7 @@ export default function RequestDetail() {
   useEffect(() => {
     if (!actorId || !id || !gpsCoords) return;
     const req = useDataStore.getState().requests.find((r) => r.id === id);
-    if (!req || !["taken", "on_the_way", "picked_up"].includes(req.status)) return;
+    if (!req || !["taken", "on_the_way", "in_progress", "picked_up"].includes(req.status)) return;
     if (req.requester_id !== actorId && req.acceptor_id !== actorId) return;
     const key = `${gpsCoords.lat.toFixed(4)},${gpsCoords.lng.toFixed(4)}`;
     if (lastReported.current === key) return;
@@ -110,7 +117,8 @@ export default function RequestDetail() {
   const other = isRequester ? acceptor : requester;
   const vehicle = DEMO_MEMBERS.find((m) => m.id === request.acceptor_id)?.vehicle ?? "Member vehicle";
   const eta = request.acceptor_location ? estimateRoute(request.acceptor_location, request.pickup).durationMin : request.duration_min;
-  const activeTrip = ["taken", "on_the_way", "picked_up"].includes(request.status);
+  const activeTrip = ["taken", "on_the_way", "in_progress", "picked_up"].includes(request.status);
+  const liveSharing = activeTrip;
 
   // Optimistic ride actions: the screen updates on tap, the backend call follows.
   // If it fails the previous row is restored and the user is told it is retryable.
@@ -143,7 +151,14 @@ export default function RequestDetail() {
       const res = await backend.acceptRequest(actorId, previous.id);
       if (!res.ok) {
         updateRequest(previous);
-        const msg = res.reason === "taken" ? t("ride.alreadyTaken") : res.reason === "suspended" ? t("ride.accountSuspended") : t("ride.cantAcceptOwn");
+        const msg =
+          res.reason === "taken"
+            ? t("ride.alreadyTaken")
+            : res.reason === "suspended"
+              ? t("ride.accountSuspended")
+              : res.reason === "not_verified"
+                ? t("ride.driverNeedsId")
+                : t("ride.cantAcceptOwn");
         toast(msg, "danger");
       }
     } catch {
@@ -167,6 +182,55 @@ export default function RequestDetail() {
       toast(t("common.error"), "danger");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Driver starts the ride: keep the planned route on the ride, flip to in_progress. */
+  async function startRideNow() {
+    if (!actorId || busy) return;
+    setBusy(true);
+    try {
+      const from = request.acceptor_location ?? request.pickup;
+      const route = await loadRoute(from, request.destination);
+      const res = await backend.startRide(actorId, request.id, route?.path ?? [from, request.destination]);
+      if (!res.ok) {
+        toast(res.reason === "not_verified" ? t("ride.driverNeedsId") : t("common.error"), "danger");
+      }
+    } catch {
+      toast(t("common.error"), "danger");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Either party confirms arrival → completed, billed, location sharing stops. */
+  async function completeRideNow() {
+    if (!actorId || busy) return;
+    setBusy(true);
+    try {
+      const res = await backend.completeRide(actorId, request.id);
+      if (!res.ok) toast(t("common.error"), "danger");
+    } catch {
+      toast(t("common.error"), "danger");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** "Show new route": re-route from the current position to the destination. */
+  async function showNewRoute() {
+    if (!actorId || rerouting) return;
+    setRerouting(true);
+    try {
+      const live = useRideLiveStore.getState().rides[request.id];
+      const driver = live?.positions.find((p) => p.role === "acceptor");
+      const from = driver?.location ?? request.acceptor_location ?? gpsCoords ?? request.pickup;
+      const route = await loadRoute(from, request.destination);
+      await backend.updatePlannedRoute(actorId, request.id, route?.path ?? [from, request.destination]);
+    } catch {
+      toast(t("common.error"), "danger");
+    } finally {
+      setRerouting(false);
     }
   }
 
@@ -242,15 +306,36 @@ export default function RequestDetail() {
       </View>
 
       <ScrollView contentContainerStyle={styles.body}>
-        <DhakaMap
-          height={220}
-          pickup={request.pickup}
-          destination={request.destination}
-          acceptorLocation={request.acceptor_location}
-          route={[request.pickup, request.destination]}
-          centerOverride={request.acceptor_location ?? request.pickup}
-          showControls={false}
-        />
+        {liveSharing && actorId ? (
+          <LiveRidePanel
+            request={request}
+            actorId={actorId}
+            isDriver={isAcceptor}
+            busy={busy}
+            onArrived={() => void advance("on_the_way")}
+            onStartRide={() => void startRideNow()}
+            onComplete={() => void completeRideNow()}
+          />
+        ) : (
+          <DhakaMap
+            height={220}
+            pickup={request.pickup}
+            destination={request.destination}
+            acceptorLocation={request.acceptor_location}
+            route={request.route_polyline ?? [request.pickup, request.destination]}
+            centerOverride={request.acceptor_location ?? request.pickup}
+            showControls={false}
+          />
+        )}
+
+        {liveSharing && actorId ? (
+          <SafetyAlertCard
+            request={request}
+            actorId={actorId}
+            rerouting={rerouting}
+            onShowNewRoute={() => void showNewRoute()}
+          />
+        ) : null}
 
         {/* Route + fare summary */}
         <Card style={styles.summary}>
@@ -259,7 +344,7 @@ export default function RequestDetail() {
             <Text style={styles.routeText} numberOfLines={1}>{request.pickup_label}</Text>
           </View>
           <View style={styles.routeRow}>
-            <View style={[styles.tag, { backgroundColor: colors.primary }]}><Text style={styles.tagText}>B</Text></View>
+            <View style={[styles.tag, { backgroundColor: colors.primarySolid }]}><Text style={styles.tagText}>B</Text></View>
             <Text style={styles.routeText} numberOfLines={1}>{request.destination_label}</Text>
           </View>
           <View style={styles.summaryStats}>
@@ -270,9 +355,9 @@ export default function RequestDetail() {
             ) : null}
             <View style={styles.sumStat}><Text style={[styles.sumValue, { color: colors.primary }]}>{formatBdt(request.fare)}</Text><Text style={styles.sumLabel}>{t("ride.fare")}</Text></View>
           </View>
-          {request.service !== "parcel" ? (
+          {isAcceptor && request.service !== "parcel" ? (
             <View style={styles.chargeRow}>
-              <Ionicons name="shield-checkmark-outline" size={15} color={colors.textMuted} />
+              <Icon name="shield-checkmark-outline" size={15} color={colors.textMuted} />
               <Text style={styles.chargeText}>{t("ride.serviceChargeByRider", { amount: platformChargeFor(request.fare) })}</Text>
             </View>
           ) : null}
@@ -328,7 +413,7 @@ export default function RequestDetail() {
 
         {request.ended_early ? (
           <View style={[styles.notice, { backgroundColor: colors.warningSoft }]}>
-            <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
+            <Icon name="alert-circle-outline" size={18} color={colors.warning} />
             <Text style={styles.noticeText}>
               {t("ride.endedEarly")}{request.end_reason ? ` · ${t("ride.endReason", { reason: request.end_reason })}` : ""}
             </Text>
@@ -343,7 +428,7 @@ export default function RequestDetail() {
             <Button title={t("ride.cancel")} variant="ghost" loading={cancelling} disabled={cancelling} onPress={() => void cancelRide()} />
             {isDemoMode ? (
               <Pressable onPress={() => void simulate()} style={styles.simBtn} accessibilityRole="button">
-                <Ionicons name="flask-outline" size={16} color={colors.primary} />
+                <Icon name="flask-outline" size={16} color={colors.primary} />
                 <Text style={styles.simText}>{t("ride.simulateAccept")}</Text>
               </Pressable>
             ) : null}
@@ -364,7 +449,7 @@ export default function RequestDetail() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.driverName}>{displayName(acceptor)}</Text>
                   <View style={styles.driverMeta}>
-                    <Ionicons name="star" size={14} color={colors.accent} />
+                    <Icon name="star" size={14} color={colors.accent} />
                     <Text style={styles.driverRating}>{acceptor.rating.toFixed(1)}</Text>
                     <Text style={styles.driverVehicle} numberOfLines={1}>{vehicle}</Text>
                   </View>
@@ -375,7 +460,7 @@ export default function RequestDetail() {
             <View style={styles.liveRow}><View style={styles.liveDot} /><Text style={styles.liveText}>{t("ride.liveLocation")} · {t(`status.${request.status}`)}</Text></View>
             {gpsPermission !== "granted" ? (
               <View style={styles.trackRow}>
-                <Ionicons name="location-outline" size={15} color={colors.textMuted} />
+                <Icon name="location-outline" size={15} color={colors.textMuted} />
                 <Text style={styles.trackText}>{t("ride.liveTrackingOff")}</Text>
                 <Pressable onPress={() => void useLocationStore.getState().locate()} accessibilityRole="button">
                   <Text style={styles.trackAction}>{t("ride.turnOnLocation")}</Text>
@@ -387,6 +472,9 @@ export default function RequestDetail() {
               <Button title={t("ride.chat")} variant="primary" onPress={() => void openChat()} style={{ flex: 1 }} />
             </View>
             <Button title={t("ride.endRide")} variant="danger" onPress={openEnd} />
+            {request.flagged ? (
+              <Button title={t("safety.openSafety")} variant="ghost" onPress={() => router.push(`/safety/${request.id}`)} />
+            ) : null}
           </Card>
         ) : null}
 
@@ -396,7 +484,7 @@ export default function RequestDetail() {
             <Text style={styles.cardTitle}>{t("ride.yourRequest")}</Text>
             {gpsPermission !== "granted" ? (
               <View style={styles.trackRow}>
-                <Ionicons name="location-outline" size={15} color={colors.textMuted} />
+                <Icon name="location-outline" size={15} color={colors.textMuted} />
                 <Text style={styles.trackText}>{t("ride.liveTrackingOff")}</Text>
                 <Pressable onPress={() => void useLocationStore.getState().locate()} accessibilityRole="button">
                   <Text style={styles.trackAction}>{t("ride.turnOnLocation")}</Text>
@@ -409,8 +497,6 @@ export default function RequestDetail() {
               <Button title={t("ride.call")} variant="ghost" onPress={call} style={{ flex: 1 }} />
               <Button title={t("ride.chat")} variant="ghost" onPress={() => void openChat()} style={{ flex: 1 }} />
             </View>
-            {request.status === "taken" ? <Button title={t("ride.startTrip")} variant="primary" loading={busy} onPress={() => void advance("on_the_way")} /> : null}
-            {request.status === "on_the_way" ? <Button title={t("ride.markPickedUp")} variant="primary" loading={busy} onPress={() => void advance("picked_up")} /> : null}
             <Button title={t("ride.endRide")} variant="danger" loading={busy} onPress={openEnd} />
             {["taken", "on_the_way"].includes(request.status) ? (
               <Button title={t("ride.acceptorCancel")} variant="ghost" loading={cancelling} disabled={cancelling} onPress={() => void cancelRide(true)} />
@@ -430,7 +516,7 @@ export default function RequestDetail() {
         {request.status === "completed" ? (
           <Card style={{ gap: spacing.md }}>
             <View style={styles.center}>
-              <Ionicons name="checkmark-circle" size={46} color={colors.success} />
+              <Icon name="checkmark-circle" size={46} color={colors.success} />
               <Text style={styles.cardTitle}>
                 {isAcceptor ? t("ride.completePromptAcceptor") : isRequester ? t("ride.completePromptRequester") : t(`status.${request.status}`)}
               </Text>
@@ -441,13 +527,13 @@ export default function RequestDetail() {
                 <View style={styles.ratingBlock}>
                   <View style={styles.starsRow}>
                     {[1, 2, 3, 4, 5].map((n) => (
-                      <Ionicons key={n} name={n <= (myRating?.stars ?? 0) ? "star" : "star-outline"} size={24} color={colors.accent} />
+                      <Icon key={n} name={n <= (myRating?.stars ?? 0) ? "star" : "star-outline"} size={24} color={colors.accent} />
                     ))}
                   </View>
                   <Text style={styles.ratedText}>{t("ride.youRated", { stars: myRating?.stars ?? 0 })}</Text>
                   {myRating?.feedback ? <Text style={styles.ratedFeedback}>“{myRating.feedback}”</Text> : null}
                   <View style={styles.sentRow}>
-                    <Ionicons name="checkmark-done-circle" size={18} color={colors.success} />
+                    <Icon name="checkmark-done-circle" size={18} color={colors.success} />
                     <Text style={styles.sentText}>{t("ride.feedbackSent")}</Text>
                   </View>
                 </View>
@@ -457,7 +543,7 @@ export default function RequestDetail() {
                   <View style={styles.starsRow}>
                     {[1, 2, 3, 4, 5].map((n) => (
                       <Pressable key={n} onPress={() => setStars(n)} accessibilityRole="button" accessibilityLabel={`${n} / 5`} hitSlop={6}>
-                        <Ionicons name={n <= stars ? "star" : "star-outline"} size={32} color={colors.accent} />
+                        <Icon name={n <= stars ? "star" : "star-outline"} size={32} color={colors.accent} />
                       </Pressable>
                     ))}
                   </View>
@@ -480,7 +566,7 @@ export default function RequestDetail() {
                 <Text style={styles.theirLabel}>{t("ride.theirRating")}</Text>
                 <View style={styles.starsRow}>
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <Ionicons key={n} name={n <= theirRating.stars ? "star" : "star-outline"} size={16} color={colors.accent} />
+                    <Icon key={n} name={n <= theirRating.stars ? "star" : "star-outline"} size={16} color={colors.accent} />
                   ))}
                 </View>
               </View>
@@ -490,7 +576,7 @@ export default function RequestDetail() {
           </Card>
         ) : ["cancelled", "expired"].includes(request.status) ? (
           <Card style={styles.center}>
-            <Ionicons name="close-circle" size={48} color={colors.textMuted} />
+            <Icon name="close-circle" size={48} color={colors.textMuted} />
             <Text style={styles.cardTitle}>{t(`status.${request.status}`)}</Text>
             {isRequester ? <Button title={t("ride.requestRide")} variant="secondary" onPress={() => router.replace("/(tabs)/rideshare")} /> : null}
           </Card>
@@ -502,7 +588,7 @@ export default function RequestDetail() {
           <View style={styles.modalCard}>
             {endReported ? (
               <View style={styles.center}>
-                <Ionicons name="checkmark-done-circle" size={56} color={colors.success} />
+                <Icon name="checkmark-done-circle" size={56} color={colors.success} />
                 <Text style={styles.modalTitle}>{t("ride.endReported")}</Text>
                 <Button title={t("common.done")} variant="primary" onPress={() => setEndOpen(false)} />
               </View>
@@ -531,7 +617,7 @@ export default function RequestDetail() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   headerTitle: { fontSize: 18, fontWeight: "800", color: colors.text },
@@ -569,8 +655,8 @@ const styles = StyleSheet.create({
   parcelNote: { fontSize: 13, color: colors.textMuted, fontStyle: "italic" },
   searchingCard: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.xl },
   pulseWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
-  pulseRing: { position: "absolute", width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary },
-  pulseCore: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  pulseRing: { position: "absolute", width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primarySolid },
+  pulseCore: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primarySolid, alignItems: "center", justifyContent: "center" },
   searchingText: { fontSize: 16, fontWeight: "700", color: colors.text },
   simBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.full, backgroundColor: colors.primarySoft },
   simText: { color: colors.primary, fontSize: 13, fontWeight: "700" },

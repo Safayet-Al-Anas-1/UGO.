@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import { colors, radius, spacing } from "@/constants/theme";
+import { colors, radius, spacing, useTheme, useThemedStyles } from "@/constants/theme";
 
 /** A softly pulsing block. Opacity only, so it stays cheap on low-end phones. */
 export function SkeletonBlock({ width = "100%", height = 14, style }: { width?: number | `${number}%`; height?: number; style?: StyleProp<ViewStyle> }) {
+  const styles = useThemedStyles(makeStyles);
   const [pulse] = useState(() => new Animated.Value(0.45));
 
   useEffect(() => {
@@ -21,6 +22,7 @@ export function SkeletonBlock({ width = "100%", height = 14, style }: { width?: 
 }
 
 export function PostSkeleton() {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.card}>
       <View style={styles.row}>
@@ -38,6 +40,7 @@ export function PostSkeleton() {
 }
 
 export function ChatRowSkeleton() {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.chatRow}>
       <SkeletonBlock width={54} height={54} style={styles.circle} />
@@ -60,6 +63,7 @@ export function FeedSkeleton({ rows = 3 }: { rows?: number }) {
 }
 
 export function ProfileSkeleton() {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.profile}>
       <View style={styles.row}>
@@ -81,6 +85,7 @@ export function ProfileSkeleton() {
 }
 
 export function ChatSkeleton({ rows = 6 }: { rows?: number }) {
+  useTheme();
   return (
     <View>
       {Array.from({ length: rows }, (_, i) => (
@@ -90,7 +95,7 @@ export function ChatSkeleton({ rows = 6 }: { rows?: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   block: { backgroundColor: colors.surfaceAlt, borderRadius: radius.sm },
   circle: { borderRadius: 999 },
   card: {

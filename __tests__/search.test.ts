@@ -11,7 +11,6 @@ const rafi: Profile = {
   university_id: "211014202",
   email: "rafi@ulab.demo",
   phone: "+8801711002202",
-  address: "Dhanmondi 27, Dhaka",
   avatar_path: null,
   rating: 4.8,
   is_provider: true,
@@ -26,7 +25,6 @@ const nusrat: Profile = {
   university_id: "211014203",
   email: "nusrat@ulab.demo",
   phone: "+8801711002203",
-  address: "Mirpur 10, Dhaka",
   avatar_path: null,
   rating: 4.7,
   is_provider: true,
@@ -41,7 +39,6 @@ const tanvir: Profile = {
   university_id: "211014204",
   email: "tanvir@ulab.demo",
   phone: "+8801711002204",
-  address: "Mohakhali, Dhaka",
   avatar_path: null,
   rating: 4.6,
   is_provider: true,
@@ -49,14 +46,13 @@ const tanvir: Profile = {
 };
 
 describe("people search", () => {
-  it("matches name, roll, phone, email and address", () => {
+  it("matches name, roll, phone and email", () => {
     expect(MIN_PEOPLE_QUERY).toBe(1);
     expect(matchesPerson(rafi, "rafi")).toBe(true);
     expect(matchesPerson(rafi, "RAFI")).toBe(true);
     expect(matchesPerson(rafi, "211014202")).toBe(true);
     expect(matchesPerson(rafi, "1711002202")).toBe(true);
     expect(matchesPerson(rafi, "rafi@ulab")).toBe(true);
-    expect(matchesPerson(rafi, "dhanmondi")).toBe(true);
     expect(matchesPerson(rafi, "hasan 1711")).toBe(true);
     expect(matchesPerson(rafi, "nusrat")).toBe(false);
   });
