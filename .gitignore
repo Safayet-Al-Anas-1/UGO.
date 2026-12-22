@@ -9,11 +9,14 @@ npm-debug.*
 *.p8
 *.p12
 *.key
+*.pem
 *.mobileprovision
 *.orig.*
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example
+!__tests__/.env.example
 .expo-shared/
 __tests__/node_modules/
 __tests__/.env
